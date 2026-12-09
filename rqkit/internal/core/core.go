@@ -94,6 +94,8 @@ type T struct {
 	ctx      context.Context
 	manifest Manifest
 	builtins Builtins
+	env      map[string]string
+	limit    time.Duration
 
 	mu        sync.Mutex
 	detail    []string
@@ -135,10 +137,14 @@ func (t *T) setOutcome(s results.Status, m Message, p P) {
 
 func (t *T) Context() context.Context { return t.ctx }
 
-func Enter(t *T, channel string, target Target) (leave func()) {
+func Declare(t *T, channel string) {
 	if !declared(t.manifest, channel) {
 		t.Error(t.builtins.ChannelUndeclared, P{"channel": channel})
 	}
+}
+
+func Enter(t *T, channel string, target Target) (leave func()) {
+	Declare(t, channel)
 	t.mu.Lock()
 	t.inPlayer++
 	t.mu.Unlock()
@@ -150,6 +156,16 @@ func Enter(t *T, channel string, target Target) (leave func()) {
 			t.mu.Unlock()
 		})
 	}
+}
+
+func Env(t *T, key string) string { return t.env[key] }
+
+func FailTimeout(t *T) {
+	t.Fail(t.builtins.Timeout, P{"limit": int(t.limit.Milliseconds())})
+}
+
+func ErrorPanic(t *T) {
+	t.Error(t.builtins.TesterPanic, P{"req": t.id})
 }
 
 func (t *T) Detail(format string, args ...any) {
@@ -308,7 +324,7 @@ func runRequirement(cfg Config, env runEnv, m Manifest, r Requirement) results.P
 	limit := timeoutOf(r)
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	t := &T{id: r.ID, seed: env.seed, ctx: ctx, manifest: m, builtins: cfg.Builtins}
+	t := &T{id: r.ID, seed: env.seed, ctx: ctx, manifest: m, builtins: cfg.Builtins, env: cfg.Env, limit: limit}
 	begin := time.Now()
 	grace := cfg.Grace
 	if grace == 0 {
