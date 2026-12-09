@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "challenge": "fixture/hello-counter",
+  "challenge_version": "1.0.0",
+  "status": "fail",
+  "integrity": "ok",
+  "stages": [
+    {
+      "id": "S1",
+      "title": "The counter counts",
+      "status": "fail",
+      "requirements": [
+        {
+          "id": "S1.R1",
+          "status": "fail",
+          "code": "counter_wrong_value",
+          "params": {"got": 0, "want": 1},
+          "message": "counter is 0, expected 1",
+          "duration_ms": 40,
+          "title": "POST /counter adds one",
+          "tip": "Check that the handler saves the new value.",
+          "detail": ["POST /counter -> 200", "GET /counter -> {\"value\": 0}"]
+        }
+      ]
+    }
+  ],
+  "meta": {
+    "seed": "seed-0002",
+    "nonce": "nonce-0002",
+    "tester_image_digest": "",
+    "images": {},
+    "tools": {},
+    "facts_sha256": "",
+    "fakes": [],
+    "machine_speed_factor": 1,
+    "duration_ms": 910
+  }
+}
