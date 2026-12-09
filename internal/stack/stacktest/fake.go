@@ -13,6 +13,7 @@ type Call struct {
 	Up      stack.UpOpts
 	Run     stack.RunOpts
 	Volumes bool
+	Stop    []string
 }
 
 type Fake struct {
@@ -21,7 +22,9 @@ type Fake struct {
 
 	UpErr      error
 	DownErr    error
+	StopErr    error
 	RunFunc    func(stack.RunOpts) (int, error)
+	RunHangs   bool
 	Containers []stack.Container
 	PsErr      error
 	Info       stack.EngineInfo
@@ -52,8 +55,17 @@ func (f *Fake) Down(_ context.Context, p stack.Project, volumes bool) error {
 	return f.DownErr
 }
 
-func (f *Fake) Run(_ context.Context, p stack.Project, o stack.RunOpts) (int, error) {
+func (f *Fake) Stop(_ context.Context, p stack.Project, services ...string) error {
+	f.record(Call{Method: "Stop", Project: p, Stop: services})
+	return f.StopErr
+}
+
+func (f *Fake) Run(ctx context.Context, p stack.Project, o stack.RunOpts) (int, error) {
 	f.record(Call{Method: "Run", Project: p, Run: o})
+	if f.RunHangs {
+		<-ctx.Done()
+		return 0, ctx.Err()
+	}
 	if f.RunFunc != nil {
 		return f.RunFunc(o)
 	}

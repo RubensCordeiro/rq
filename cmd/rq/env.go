@@ -28,18 +28,20 @@ type Env struct {
 	StdoutTTY bool
 	Build     Build
 
-	Engine    stack.Engine
-	Git       func(ctx context.Context, dir string, args ...string) error
-	Server    *url.URL
-	ServerSrc string
-	API       func(*url.URL) Server
-	ConfigDir string
-	CacheDir  string
-	RepoDir   string
-	Quest     string
-	JSON      bool
-	Verbose   bool
-	NoColor   bool
+	Engine stack.Engine
+
+	TesterHardStop time.Duration
+	Git            func(ctx context.Context, dir string, args ...string) error
+	Server         *url.URL
+	ServerSrc      string
+	API            func(*url.URL) Server
+	ConfigDir      string
+	CacheDir       string
+	RepoDir        string
+	Quest          string
+	JSON           bool
+	Verbose        bool
+	NoColor        bool
 }
 
 func (e Env) engine() stack.Engine {

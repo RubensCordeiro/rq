@@ -80,6 +80,14 @@ func (c *CLI) Down(ctx context.Context, p Project, volumes bool) error {
 	return &CommandError{Op: "down", Exit: exit, Tail: tailLines(out, logTailLines)}
 }
 
+func (c *CLI) Stop(ctx context.Context, p Project, services ...string) error {
+	_, out, exit, err := c.compose(ctx, p, "stop", services...)
+	if err != nil || exit == 0 {
+		return err
+	}
+	return &CommandError{Op: "stop", Exit: exit, Tail: tailLines(out, logTailLines)}
+}
+
 func (c *CLI) Run(ctx context.Context, p Project, o RunOpts) (int, error) {
 	rest := []string{"--rm", "--no-deps", "-T"}
 	keys := make([]string, 0, len(o.Env))
