@@ -317,3 +317,16 @@ func evalDir(t *testing.T, p string) string {
 	}
 	return r
 }
+
+func TestPsReadsPublishedPorts(t *testing.T) {
+	line := `{"ID":"a1","Name":"rq-x-app-1","Service":"app","State":"running","Health":"healthy","ExitCode":0,"Publishers":[{"URL":"127.0.0.1","TargetPort":8000,"PublishedPort":8001,"Protocol":"tcp"}]}`
+	stacktest.FakeDocker(t, map[string]stacktest.Reply{"compose_ps": {Stdout: line + "\n"}})
+	got, err := stack.NewCLI(os.Environ(), nil).Ps(context.Background(), project(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []stack.Publisher{{URL: "127.0.0.1", TargetPort: 8000, PublishedPort: 8001, Protocol: "tcp"}}
+	if len(got) != 1 || !reflect.DeepEqual(got[0].Publishers, want) {
+		t.Fatalf("publishers: %+v", got)
+	}
+}
