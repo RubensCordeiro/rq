@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "challenge": "fixture/hello-counter",
+  "challenge_version": "1.0.0",
+  "play_language": "python-fastapi",
+  "status": "partial",
+  "integrity": "ok",
+  "integrity_checks": [],
+  "stages": [
+    {
+      "id": "S2",
+      "status": "pass",
+      "requirements": [
+        {
+          "id": "S2.R1",
+          "status": "pass",
+          "duration_ms": 9
+        }
+      ]
+    }
+  ],
+  "anti_cheat": [],
+  "extensions": [],
+  "quality": {},
+  "meta": {
+    "seed": "seed-0001",
+    "nonce": "nonce-0001",
+    "tester_image_digest": "",
+    "images": {},
+    "tools": {},
+    "facts_sha256": "",
+    "fakes": [],
+    "machine_speed_factor": 1,
+    "duration_ms": 880,
+    "postgres_image_digest": "",
+    "config_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "repo_tree_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+    "started_at": "2026-12-09T10:00:00Z"
+  }
+}

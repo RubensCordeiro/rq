@@ -10,6 +10,8 @@ const (
 	Error   Status = "error"
 )
 
+const IntegrityOK = "ok"
+
 type Requirement struct {
 	ID         string         `json:"id"`
 	Status     Status         `json:"status"`

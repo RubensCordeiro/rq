@@ -1,0 +1,199 @@
+package results
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+const partFile = "part.json"
+
+type Extra struct {
+	PlayLanguage string
+	ConfigHash   string
+	RepoTreeHash string
+	StartedAt    string
+	Gate         []string
+}
+
+func Marshal(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func WritePart(dir string, p Part) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return writeJSON(filepath.Join(dir, partFile), p)
+}
+
+func ReadPart(dir string) (Part, error) {
+	var p Part
+	err := readJSON(filepath.Join(dir, partFile), &p)
+	return p, err
+}
+
+func Write(path string, f File) error {
+	return writeJSON(path, f)
+}
+
+func Read(path string) (File, error) {
+	var f File
+	err := readJSON(path, &f)
+	return f, err
+}
+
+func writeJSON(path string, v any) error {
+	b, err := Marshal(v)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, b, 0o644)
+}
+
+func readJSON(path string, v any) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b, v); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+func Build(parts []Part, x Extra) (File, error) {
+	if len(parts) == 0 {
+		return File{}, errors.New("no parts to build from")
+	}
+	if len(x.Gate) == 0 {
+		return File{}, errors.New("the Gate has no Stage ids")
+	}
+	first := parts[0]
+	meta := first.Meta
+	meta.DurationMs = 0
+	f := File{
+		Version:          first.Version,
+		Challenge:        first.Challenge,
+		ChallengeVersion: first.ChallengeVersion,
+		PlayLanguage:     x.PlayLanguage,
+		Integrity:        IntegrityOK,
+		IntegrityChecks:  []Stage{},
+		Stages:           []Stage{},
+		AntiCheat:        []Stage{},
+		Extensions:       []Stage{},
+		Quality:          map[string]string{},
+		Meta: Meta{
+			PartMeta:     meta,
+			ConfigHash:   x.ConfigHash,
+			RepoTreeHash: x.RepoTreeHash,
+			StartedAt:    x.StartedAt,
+		},
+	}
+	seen := map[string]bool{}
+	for i, p := range parts {
+		switch {
+		case p.Version != first.Version:
+			return File{}, fmt.Errorf("part %d has version %d, part 1 has %d", i+1, p.Version, first.Version)
+		case p.Challenge != first.Challenge:
+			return File{}, fmt.Errorf("part %d is for challenge %q, part 1 is for %q", i+1, p.Challenge, first.Challenge)
+		case p.ChallengeVersion != first.ChallengeVersion:
+			return File{}, fmt.Errorf("part %d is for challenge version %q, part 1 is for %q", i+1, p.ChallengeVersion, first.ChallengeVersion)
+		case p.Meta.Nonce != first.Meta.Nonce:
+			return File{}, fmt.Errorf("part %d has nonce %q, part 1 has %q", i+1, p.Meta.Nonce, first.Meta.Nonce)
+		}
+		for _, dst := range []struct {
+			in  []PartStage
+			out *[]Stage
+		}{
+			{p.IntegrityChecks, &f.IntegrityChecks},
+			{p.Stages, &f.Stages},
+			{p.AntiCheat, &f.AntiCheat},
+			{p.Extensions, &f.Extensions},
+		} {
+			for _, s := range dst.in {
+				if seen[s.ID] {
+					return File{}, fmt.Errorf("stage %q appears twice", s.ID)
+				}
+				seen[s.ID] = true
+			}
+			*dst.out = append(*dst.out, stripStages(dst.in)...)
+		}
+		f.Meta.DurationMs += p.Meta.DurationMs
+		if p.Integrity != IntegrityOK && f.Integrity == IntegrityOK {
+			f.Integrity = p.Integrity
+		}
+	}
+	f.Status = topStatus(parts, f, x.Gate)
+	return f, nil
+}
+
+func stripStages(in []PartStage) []Stage {
+	out := make([]Stage, 0, len(in))
+	for _, s := range in {
+		reqs := make([]Requirement, 0, len(s.Requirements))
+		for _, r := range s.Requirements {
+			reqs = append(reqs, r.Requirement)
+		}
+		out = append(out, Stage{ID: s.ID, Status: s.Status, Requirements: reqs})
+	}
+	return out
+}
+
+func anyStatus(lists [][]Stage, want Status) bool {
+	for _, list := range lists {
+		for _, s := range list {
+			if s.Status == want {
+				return true
+			}
+			for _, r := range s.Requirements {
+				if r.Status == want {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func topStatus(parts []Part, f File, gate []string) Status {
+	checked := [][]Stage{f.IntegrityChecks, f.Stages, f.AntiCheat}
+	partIs := func(want Status) bool {
+		for _, p := range parts {
+			if p.Status == want {
+				return true
+			}
+		}
+		return false
+	}
+	if partIs(Error) || anyStatus(checked, Error) {
+		return Error
+	}
+	if f.Integrity != IntegrityOK || partIs(Fail) || anyStatus(checked, Fail) {
+		return Fail
+	}
+	passed := map[string]bool{}
+	for _, list := range [][]Stage{f.Stages, f.AntiCheat} {
+		for _, s := range list {
+			if s.Status == Pass {
+				passed[s.ID] = true
+			}
+		}
+	}
+	for _, id := range gate {
+		if !passed[id] {
+			return Partial
+		}
+	}
+	return Pass
+}
