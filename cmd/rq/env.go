@@ -36,6 +36,7 @@ type Env struct {
 	ConfigDir string
 	CacheDir  string
 	RepoDir   string
+	Quest     string
 	JSON      bool
 	Verbose   bool
 	NoColor   bool
@@ -64,6 +65,9 @@ type Args struct {
 	Token string
 	All   bool
 	Lang  string
+
+	WaitTimeout int
+	WaitSet     bool
 }
 
 type Report struct {

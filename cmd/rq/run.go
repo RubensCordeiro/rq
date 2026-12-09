@@ -20,7 +20,7 @@ type command struct {
 	run       func(ctx context.Context, env Env, args Args) (Report, error)
 }
 
-var commands = []command{versionCommand, initCommand, loginCommand, logoutCommand, doctorCommand, questCommand}
+var commands = []command{versionCommand, initCommand, loginCommand, logoutCommand, doctorCommand, questCommand, sandboxCommand, startCommand}
 
 type globals struct {
 	server  string
@@ -131,6 +131,7 @@ func execute(ctx context.Context, env Env, g globals, cmd *command, args Args) (
 		return Report{}, err
 	}
 	env.Server = server
+	env.Quest = g.quest
 	env.ServerSrc = source
 
 	if cmd.needsRepo || cmd.needsLock {
