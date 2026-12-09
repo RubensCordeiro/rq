@@ -302,3 +302,7 @@ func TestUserinfoInTheServerURLIsNeverPrinted(t *testing.T) {
 		t.Fatalf("userinfo printed: %q", out)
 	}
 }
+
+func (f *fakeAPI) FetchCatalog(context.Context, string) (catalogReply, error) {
+	return catalogReply{}, nil
+}

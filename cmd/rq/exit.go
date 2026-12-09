@@ -17,9 +17,12 @@ const (
 type ExitError struct {
 	Code int
 	Msg  string
+	Err  error
 }
 
 func (e *ExitError) Error() string { return e.Msg }
+
+func (e *ExitError) Unwrap() error { return e.Err }
 
 func playerError(format string, args ...any) error {
 	return &ExitError{Code: exitPlayer, Msg: fmt.Sprintf(format, args...)}
