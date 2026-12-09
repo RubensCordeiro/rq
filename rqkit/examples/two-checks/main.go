@@ -1,11 +1,20 @@
 package main
 
-import "github.com/RubensCordeiro/rq/rqkit"
+import (
+	_ "embed"
+
+	"github.com/RubensCordeiro/rq/rqkit"
+)
+
+//go:embed challenge.yml
+var manifest []byte
 
 var msgTooSmall = rqkit.Msg("value_too_small", "got {got:int}, expected at least {want:int}").Tip("raise the value")
 
 func main() {
 	rqkit.Main(rqkit.Tester{
+		Manifest: manifest,
+		Messages: []rqkit.Message{msgTooSmall},
 		Stages: []rqkit.Stage{{
 			ID:    "S1",
 			Title: "Two checks",

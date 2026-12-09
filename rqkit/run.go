@@ -17,6 +17,7 @@ type Stage = core.Stage
 
 type Tester struct {
 	Manifest []byte
+	Messages []Message
 	Stages   []Stage
 }
 
@@ -31,5 +32,25 @@ func Main(tt Tester) {
 }
 
 func Run(tt Tester, env map[string]string, args []string) int {
-	return core.Run(core.Config{Stages: tt.Stages, Env: env, RenderFallback: MsgTesterPanic})
+	return core.Run(config(tt, env, args))
+}
+
+func config(tt Tester, env map[string]string, args []string) core.Config {
+	msgs := make([]core.Message, len(tt.Messages))
+	for i, m := range tt.Messages {
+		msgs[i] = m
+	}
+	return core.Config{
+		Manifest: tt.Manifest,
+		Stages:   tt.Stages,
+		Messages: msgs,
+		Env:      env,
+		Args:     args,
+		Builtins: core.Builtins{
+			Timeout:           MsgTimeout,
+			TesterTimeout:     MsgTesterTimeout,
+			TesterPanic:       MsgTesterPanic,
+			ChannelUndeclared: MsgChannelUndeclared,
+		},
+	}
 }

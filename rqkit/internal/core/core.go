@@ -1,10 +1,13 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -23,10 +26,17 @@ type Message interface {
 	Entry() results.CatalogEntry
 }
 
+const defaultGrace = 2 * time.Second
+
+type Target int
+
+const Player Target = 0
+
 type Requirement struct {
-	ID    string
-	Title string
-	Check func(t *T)
+	ID      string
+	Title   string
+	Timeout time.Duration
+	Check   func(t *T)
 }
 
 type Stage struct {
@@ -35,10 +45,21 @@ type Stage struct {
 	Requirements []Requirement
 }
 
+type Builtins struct {
+	Timeout           Message
+	TesterTimeout     Message
+	TesterPanic       Message
+	ChannelUndeclared Message
+}
+
 type Config struct {
-	Stages         []Stage
-	Env            map[string]string
-	RenderFallback Message
+	Manifest []byte
+	Stages   []Stage
+	Messages []Message
+	Builtins Builtins
+	Env      map[string]string
+	Args     []string
+	Grace    time.Duration
 }
 
 type runEnv struct {
@@ -67,11 +88,18 @@ type outcome struct {
 }
 
 type T struct {
-	id      string
-	seed    string
-	rng     *rand.Rand
-	detail  []string
-	outcome outcome
+	id       string
+	seed     string
+	rng      *rand.Rand
+	ctx      context.Context
+	manifest Manifest
+	builtins Builtins
+
+	mu        sync.Mutex
+	detail    []string
+	outcome   outcome
+	inPlayer  int
+	abandoned bool
 }
 
 type stop struct{}
@@ -93,11 +121,43 @@ func (t *T) Check(ok bool, m Message, p P) {
 }
 
 func (t *T) end(s results.Status, m Message, p P) {
-	t.outcome = outcome{status: s, msg: m, params: p}
+	t.setOutcome(s, m, p)
 	panic(stop{})
 }
 
+func (t *T) setOutcome(s results.Status, m Message, p P) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.abandoned {
+		t.outcome = outcome{status: s, msg: m, params: p}
+	}
+}
+
+func (t *T) Context() context.Context { return t.ctx }
+
+func Enter(t *T, channel string, target Target) (leave func()) {
+	if !declared(t.manifest, channel) {
+		t.Error(t.builtins.ChannelUndeclared, P{"channel": channel})
+	}
+	t.mu.Lock()
+	t.inPlayer++
+	t.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			t.mu.Lock()
+			t.inPlayer--
+			t.mu.Unlock()
+		})
+	}
+}
+
 func (t *T) Detail(format string, args ...any) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.abandoned {
+		return
+	}
 	if len(t.detail) >= maxDetailLines {
 		return
 	}
@@ -121,11 +181,46 @@ func (t *T) Rand() *rand.Rand {
 
 func Run(cfg Config) int {
 	env := readEnv(cfg.Env)
-	part := results.Part{
-		Version:   1,
-		Status:    results.Pass,
-		Integrity: results.IntegrityOK,
-		Stages:    []results.PartStage{},
+	m, err := parseManifest(cfg.Manifest)
+	var problems []string
+	if err != nil {
+		problems = []string{err.Error()}
+	} else {
+		problems = checkTester(cfg, m)
+	}
+	sub := ""
+	if len(cfg.Args) > 0 {
+		sub = cfg.Args[0]
+	}
+	if len(problems) > 0 {
+		for _, p := range problems {
+			fmt.Fprintf(os.Stderr, "%s: %s\n", cfg.Builtins.TesterPanic.Code(), p)
+		}
+		if sub != "" {
+			return 2
+		}
+		return writePart(env, m, results.Error, nil, 0)
+	}
+	switch sub {
+	case "":
+		return runStages(cfg, env, m)
+	case "describe":
+		return printJSON(describe(cfg))
+	case "catalog":
+		return printJSON(catalogOf(cfg, m))
+	}
+	fmt.Fprintf(os.Stderr, "unknown subcommand %q: use describe or catalog\n", sub)
+	return 2
+}
+
+func newPart(env runEnv, m Manifest) results.Part {
+	return results.Part{
+		Version:          1,
+		Challenge:        m.ID,
+		ChallengeVersion: m.Version,
+		Status:           results.Pass,
+		Integrity:        results.IntegrityOK,
+		Stages:           []results.PartStage{},
 		Meta: results.PartMeta{
 			Seed:               env.seed,
 			Nonce:              env.nonce,
@@ -135,20 +230,31 @@ func Run(cfg Config) int {
 			MachineSpeedFactor: 1.0,
 		},
 	}
-	start := time.Now()
-	finish := func(s results.Status) int {
-		part.Status = s
-		part.Meta.DurationMs = time.Since(start).Milliseconds()
-		if env.out == "" || results.WritePart(env.out, part) != nil {
-			return 2
-		}
-		switch s {
-		case results.Pass:
-			return 0
-		case results.Fail:
-			return 1
-		}
+}
+
+func writePart(env runEnv, m Manifest, s results.Status, stages []results.PartStage, durationMs int64) int {
+	part := newPart(env, m)
+	if stages != nil {
+		part.Stages = stages
+	}
+	part.Status = s
+	part.Meta.DurationMs = durationMs
+	if env.out == "" || results.WritePart(env.out, part) != nil {
 		return 2
+	}
+	switch s {
+	case results.Pass:
+		return 0
+	case results.Fail:
+		return 1
+	}
+	return 2
+}
+
+func runStages(cfg Config, env runEnv, m Manifest) int {
+	start := time.Now()
+	finish := func(s results.Status, stages []results.PartStage) int {
+		return writePart(env, m, s, stages, time.Since(start).Milliseconds())
 	}
 
 	ids := env.stages
@@ -157,30 +263,31 @@ func Run(cfg Config) int {
 		byID[s.ID] = s
 	}
 	if len(ids) == 0 {
-		return finish(results.Error)
+		return finish(results.Error, nil)
 	}
 	for _, id := range ids {
 		if _, ok := byID[id]; !ok {
-			return finish(results.Error)
+			return finish(results.Error, nil)
 		}
 	}
 
 	status := results.Pass
+	var stages []results.PartStage
 	for _, id := range ids {
-		ps, st := runStage(cfg, env, byID[id])
-		part.Stages = append(part.Stages, ps)
+		ps, st := runStage(cfg, env, m, byID[id])
+		stages = append(stages, ps)
 		status = worse(status, st)
 		if st != results.Pass {
 			break
 		}
 	}
-	return finish(status)
+	return finish(status, stages)
 }
 
-func runStage(cfg Config, env runEnv, s Stage) (results.PartStage, results.Status) {
+func runStage(cfg Config, env runEnv, m Manifest, s Stage) (results.PartStage, results.Status) {
 	ps := results.PartStage{ID: s.ID, Title: s.Title, Status: results.Pass, Requirements: []results.PartRequirement{}}
 	for _, r := range s.Requirements {
-		pr := runRequirement(cfg, env, r)
+		pr := runRequirement(cfg, env, m, r)
 		ps.Requirements = append(ps.Requirements, pr)
 		ps.Status = worse(ps.Status, pr.Status)
 		if pr.Status == results.Error {
@@ -197,37 +304,84 @@ func worse(a, b results.Status) results.Status {
 	return a
 }
 
-func runRequirement(cfg Config, env runEnv, r Requirement) results.PartRequirement {
-	t := &T{id: r.ID, seed: env.seed}
+func runRequirement(cfg Config, env runEnv, m Manifest, r Requirement) results.PartRequirement {
+	limit := timeoutOf(r)
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	t := &T{id: r.ID, seed: env.seed, ctx: ctx, manifest: m, builtins: cfg.Builtins}
 	begin := time.Now()
-	func() {
+	grace := cfg.Grace
+	if grace == 0 {
+		grace = defaultGrace
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
 		defer func() {
-			if v := recover(); v != nil {
-				if _, ok := v.(stop); !ok {
-					panic(v)
-				}
+			v := recover()
+			if v == nil {
+				return
 			}
+			if _, ok := v.(stop); ok {
+				return
+			}
+			fmt.Fprintf(os.Stderr, "panic in %s: %v\n%s", r.ID, v, debug.Stack())
+			t.setOutcome(results.Error, cfg.Builtins.TesterPanic, P{"req": r.ID})
 		}()
 		r.Check(t)
 	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		select {
+		case <-done:
+		default:
+			t.expire(limit)
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(grace):
+			}
+		}
+	}
 	pr := results.PartRequirement{
 		Requirement: results.Requirement{ID: r.ID, Status: results.Pass, DurationMs: time.Since(begin).Milliseconds()},
 		Title:       r.Title,
-		Detail:      t.detail,
 	}
-	if t.outcome.msg == nil {
+	t.mu.Lock()
+	t.abandoned = true
+	out := t.outcome
+	pr.Detail = append([]string(nil), t.detail...)
+	t.mu.Unlock()
+	if len(pr.Detail) == 0 {
+		pr.Detail = nil
+	}
+	if out.msg == nil {
 		return pr
 	}
-	pr.Status = t.outcome.status
-	apply(&pr, cfg, t.outcome.msg, t.outcome.params)
+	pr.Status = out.status
+	apply(&pr, cfg, out.msg, out.params)
 	return pr
+}
+
+func (t *T) expire(limit time.Duration) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.outcome.msg != nil {
+		return
+	}
+	if t.inPlayer > 0 {
+		t.outcome = outcome{status: results.Fail, msg: t.builtins.Timeout, params: P{"limit": int(limit.Milliseconds())}}
+		return
+	}
+	t.outcome = outcome{status: results.Error, msg: t.builtins.TesterTimeout, params: P{"req": t.id}}
 }
 
 func apply(pr *results.PartRequirement, cfg Config, m Message, p P) {
 	text, err := render(m, p)
 	if err != nil {
 		pr.Status = results.Error
-		m, p = cfg.RenderFallback, P{"req": pr.ID}
+		m, p = cfg.Builtins.TesterPanic, P{"req": pr.ID}
 		text, err = render(m, p)
 		if err != nil {
 			text = err.Error()
