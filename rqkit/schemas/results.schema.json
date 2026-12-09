@@ -1,0 +1,517 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/RubensCordeiro/rq/rqkit/schemas/results.schema.json",
+  "title": "results.json and part.json",
+  "$defs": {
+    "status": {
+      "enum": [
+        "pass",
+        "fail",
+        "partial",
+        "not_run",
+        "error"
+      ]
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "sha256OrEmpty": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{64})?$"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "digestOrEmpty": {
+      "type": "string",
+      "pattern": "^(sha256:[0-9a-f]{64})?$"
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number"
+        ]
+      }
+    },
+    "requirement": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "params": {
+          "$ref": "#/$defs/params"
+        },
+        "message": {
+          "type": "string"
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "duration_ms"
+      ],
+      "additionalProperties": false
+    },
+    "partRequirement": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "params": {
+          "$ref": "#/$defs/params"
+        },
+        "message": {
+          "type": "string"
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "title": {
+          "type": "string"
+        },
+        "tip": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "duration_ms",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "stage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "requirements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/requirement"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "requirements"
+      ],
+      "additionalProperties": false
+    },
+    "partStage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "requirements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/partRequirement"
+          }
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "status",
+        "requirements"
+      ],
+      "additionalProperties": false
+    },
+    "partMeta": {
+      "type": "object",
+      "properties": {
+        "seed": {
+          "type": "string"
+        },
+        "nonce": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tester_image_digest": {
+          "$ref": "#/$defs/digestOrEmpty"
+        },
+        "images": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/digest"
+          }
+        },
+        "tools": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              },
+              "binary_sha256": {
+                "$ref": "#/$defs/sha256"
+              }
+            },
+            "required": [
+              "version",
+              "binary_sha256"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "facts_sha256": {
+          "$ref": "#/$defs/sha256OrEmpty"
+        },
+        "fakes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "version"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "machine_speed_factor": {
+          "type": "number",
+          "minimum": 0
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "seed",
+        "nonce",
+        "tester_image_digest",
+        "images",
+        "tools",
+        "facts_sha256",
+        "fakes",
+        "machine_speed_factor",
+        "duration_ms"
+      ],
+      "additionalProperties": false
+    },
+    "meta": {
+      "type": "object",
+      "properties": {
+        "seed": {
+          "type": "string"
+        },
+        "nonce": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tester_image_digest": {
+          "$ref": "#/$defs/digestOrEmpty"
+        },
+        "images": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/digest"
+          }
+        },
+        "tools": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              },
+              "binary_sha256": {
+                "$ref": "#/$defs/sha256"
+              }
+            },
+            "required": [
+              "version",
+              "binary_sha256"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "facts_sha256": {
+          "$ref": "#/$defs/sha256OrEmpty"
+        },
+        "fakes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "version"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "machine_speed_factor": {
+          "type": "number",
+          "minimum": 0
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "postgres_image_digest": {
+          "$ref": "#/$defs/digestOrEmpty"
+        },
+        "config_hash": {
+          "$ref": "#/$defs/sha256"
+        },
+        "repo_tree_hash": {
+          "$ref": "#/$defs/sha256"
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "seed",
+        "nonce",
+        "tester_image_digest",
+        "images",
+        "tools",
+        "facts_sha256",
+        "fakes",
+        "machine_speed_factor",
+        "duration_ms",
+        "postgres_image_digest",
+        "config_hash",
+        "repo_tree_hash",
+        "started_at"
+      ],
+      "additionalProperties": false
+    },
+    "results": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "challenge": {
+          "type": "string",
+          "minLength": 1
+        },
+        "challenge_version": {
+          "$ref": "#/$defs/semver"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "integrity": {
+          "const": "ok"
+        },
+        "play_language": {
+          "type": "string",
+          "minLength": 1
+        },
+        "integrity_checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/stage"
+          }
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/stage"
+          }
+        },
+        "anti_cheat": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/stage"
+          }
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/stage"
+          }
+        },
+        "quality": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "design_review": {
+          "type": "object",
+          "properties": {
+            "finished": {
+              "type": "boolean"
+            },
+            "ratings": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "finished",
+            "ratings"
+          ],
+          "additionalProperties": false
+        },
+        "meta": {
+          "$ref": "#/$defs/meta"
+        }
+      },
+      "required": [
+        "version",
+        "challenge",
+        "challenge_version",
+        "play_language",
+        "status",
+        "integrity",
+        "integrity_checks",
+        "stages",
+        "anti_cheat",
+        "extensions",
+        "quality",
+        "meta"
+      ],
+      "additionalProperties": false
+    },
+    "part": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "challenge": {
+          "type": "string",
+          "minLength": 1
+        },
+        "challenge_version": {
+          "$ref": "#/$defs/semver"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "integrity": {
+          "const": "ok"
+        },
+        "integrity_checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/partStage"
+          }
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/partStage"
+          }
+        },
+        "anti_cheat": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/partStage"
+          }
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/partStage"
+          }
+        },
+        "meta": {
+          "$ref": "#/$defs/partMeta"
+        }
+      },
+      "required": [
+        "version",
+        "challenge",
+        "challenge_version",
+        "status",
+        "integrity",
+        "stages",
+        "meta"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "if": {
+    "type": "object",
+    "required": [
+      "play_language"
+    ]
+  },
+  "then": {
+    "$ref": "#/$defs/results"
+  },
+  "else": {
+    "$ref": "#/$defs/part"
+  }
+}
