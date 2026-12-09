@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "challenge": "fixture/hello-counter",
+  "challenge_version": "1.0.0",
+  "play_language": "python-fastapi",
+  "status": "fail",
+  "integrity": "ok",
+  "integrity_checks": [],
+  "stages": [
+    {
+      "id": "S1",
+      "status": "fail",
+      "requirements": [
+        {"id": "S1.R1", "status": "pass", "duration_ms": 12},
+        {
+          "id": "S1.R2",
+          "status": "fail",
+          "code": "counter_wrong_value",
+          "params": {"got": 0, "want": 1, "path": "/counter"},
+          "message": "counter is 0, expected 1",
+          "duration_ms": 40
+        }
+      ]
+    },
+    {
+      "id": "S2",
+      "status": "not_run",
+      "requirements": [
+        {"id": "S2.R1", "status": "not_run", "code": "rq.not_run.earlier_stage", "message": "not run: an earlier Stage failed", "duration_ms": 0}
+      ]
+    }
+  ],
+  "anti_cheat": [],
+  "extensions": [],
+  "quality": {"Q1": "pass", "Q2": "warn"},
+  "design_review": {"finished": true, "ratings": {"D1": "yes", "D2": "partly"}},
+  "meta": {
+    "seed": "seed-0002",
+    "nonce": "nonce-0002",
+    "tester_image_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "images": {"app": "sha256:3333333333333333333333333333333333333333333333333333333333333333"},
+    "tools": {"tofu": {"version": "1.13.11", "binary_sha256": "4444444444444444444444444444444444444444444444444444444444444444"}},
+    "facts_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+    "fakes": [{"name": "mailer", "version": "1.0.0"}],
+    "machine_speed_factor": 1.1,
+    "duration_ms": 2210,
+    "postgres_image_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+    "config_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "repo_tree_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+    "started_at": "2026-12-09T10:05:00Z"
+  }
+}

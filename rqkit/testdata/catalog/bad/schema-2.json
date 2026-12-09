@@ -1,0 +1,22 @@
+{
+  "schema": 2,
+  "sequence": 1,
+  "generated_at": "2026-12-09T14:03:11Z",
+  "rq_min_version": "0.1.0",
+  "kits_base_url": "files/",
+  "entries": [
+    {
+      "slug": "fixture/hello-counter",
+      "kind": "quest",
+      "challenge_version": "1.0.0",
+      "kits": {
+        "python-fastapi": {
+          "sha256": "9f2c1b7a6e0d4c3b8a5f19e2d7c6b4a3f0e8d1c2b5a7968f4e3d2c1b0a9f8e7d",
+          "size": 48213,
+          "unpacked_bytes": 190442
+        }
+      },
+      "images": []
+    }
+  ]
+}
