@@ -1,0 +1,81 @@
+package rqkit
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/RubensCordeiro/rq/rqkit/results"
+)
+
+var challengeCode = regexp.MustCompile(`^[a-z][a-z0-9_]{2,47}$`)
+
+type Message struct {
+	code  string
+	entry results.CatalogEntry
+}
+
+func Msg(code, template string) Message {
+	if strings.HasPrefix(code, "rq.") {
+		panic(fmt.Sprintf("rqkit.Msg: code %q is reserved: codes that start with rq. belong to rqkit", code))
+	}
+	if !challengeCode.MatchString(code) {
+		panic(fmt.Sprintf("rqkit.Msg: code %q must match %s", code, challengeCode))
+	}
+	return newMessage(code, template)
+}
+
+func newMessage(code, template string) Message {
+	e, err := results.EntryFromTemplate(template)
+	if err != nil {
+		panic(fmt.Sprintf("rqkit.Msg: code %q: %v", code, err))
+	}
+	return Message{code: code, entry: e}
+}
+
+func (m Message) Tip(text string) Message {
+	m.entry.Tip = text
+	return m
+}
+
+func (m Message) Code() string { return m.code }
+
+func (m Message) Entry() results.CatalogEntry {
+	p := make(map[string]string, len(m.entry.Params))
+	for k, v := range m.entry.Params {
+		p[k] = v
+	}
+	e := m.entry
+	e.Params = p
+	return e
+}
+
+func CheckMessages(msgs ...Message) error {
+	seen := map[string]bool{}
+	for _, m := range msgs {
+		if seen[m.code] {
+			return fmt.Errorf("two messages use the code %q", m.code)
+		}
+		seen[m.code] = true
+	}
+	return nil
+}
+
+func builtinMsg(code string) Message {
+	e, ok := results.BuiltinEntry(code)
+	if !ok {
+		panic(fmt.Sprintf("rqkit: built-in code %q is not in results.Builtin", code))
+	}
+	return Message{code: code, entry: e}
+}
+
+var (
+	MsgTimeout            = builtinMsg("rq.timeout")
+	MsgHTTPRefused        = builtinMsg("rq.http.refused")
+	MsgHTTPStatus         = builtinMsg("rq.http.status")
+	MsgHTTPBadJSON        = builtinMsg("rq.http.bad_json")
+	MsgNotRunEarlierStage = builtinMsg("rq.not_run.earlier_stage")
+	MsgTesterTimeout      = builtinMsg("rq.error.tester_timeout")
+	MsgTesterPanic        = builtinMsg("rq.error.tester_panic")
+	MsgChannelUndeclared  = builtinMsg("rq.error.channel_undeclared")
+)

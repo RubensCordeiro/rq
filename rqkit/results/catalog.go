@@ -1,0 +1,205 @@
+package results
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+type Catalog struct {
+	Challenge string                  `json:"challenge"`
+	Messages  map[string]CatalogEntry `json:"messages"`
+	Titles    map[string]string       `json:"titles"`
+}
+
+type CatalogEntry struct {
+	EN     string            `json:"en"`
+	Tip    string            `json:"tip,omitempty"`
+	Params map[string]string `json:"params"`
+}
+
+type BuiltinMessage struct {
+	Code     string
+	Template string
+}
+
+var builtin = []BuiltinMessage{
+	{"rq.timeout", "did not answer in {limit:ms}"},
+	{"rq.http.refused", "connection to {service:id} refused"},
+	{"rq.http.status", "{method:id} {path:id} returned {got:int}, expected {want:int}"},
+	{"rq.http.bad_json", "{path:id} did not return valid JSON"},
+	{"rq.not_run.earlier_stage", "not run: an earlier Stage failed"},
+	{"rq.error.tester_timeout", "the Tester itself ran out of time in {req:id}"},
+	{"rq.error.tester_panic", "the Tester crashed in {req:id}"},
+	{"rq.error.channel_undeclared", "channel {channel:id} is not listed in the manifest"},
+}
+
+func Builtin() []BuiltinMessage {
+	return append([]BuiltinMessage(nil), builtin...)
+}
+
+func BuiltinEntry(code string) (CatalogEntry, bool) {
+	e, ok := builtinEntries[code]
+	if !ok {
+		return CatalogEntry{}, false
+	}
+	return copyEntry(e), true
+}
+
+func copyEntry(e CatalogEntry) CatalogEntry {
+	p := make(map[string]string, len(e.Params))
+	for k, v := range e.Params {
+		p[k] = v
+	}
+	e.Params = p
+	return e
+}
+
+var builtinEntries = func() map[string]CatalogEntry {
+	m := map[string]CatalogEntry{}
+	for _, b := range builtin {
+		e, err := EntryFromTemplate(b.Template)
+		if err != nil {
+			panic(fmt.Sprintf("built-in message %s: %v", b.Code, err))
+		}
+		m[b.Code] = e
+	}
+	return m
+}()
+
+func (c Catalog) lookup(code string) (CatalogEntry, bool) {
+	if e, ok := c.Messages[code]; ok {
+		return e, true
+	}
+	return BuiltinEntry(code)
+}
+
+func ReadCatalog(path string) (Catalog, error) {
+	var c Catalog
+	err := readJSON(path, &c)
+	return c, err
+}
+
+func WriteCatalog(path string, c Catalog) error {
+	if c.Messages == nil {
+		c.Messages = map[string]CatalogEntry{}
+	}
+	if c.Titles == nil {
+		c.Titles = map[string]string{}
+	}
+	return writeJSON(path, c)
+}
+
+func checkParams(e CatalogEntry, segs []Segment, params map[string]any) error {
+	kinds := map[string]string{}
+	for n, k := range e.Params {
+		kinds[n] = k
+	}
+	for _, s := range segs {
+		if !s.Param {
+			continue
+		}
+		if k, ok := kinds[s.Name]; !ok {
+			if s.Kind == "" {
+				return fmt.Errorf("parameter %q has no kind", s.Name)
+			}
+			kinds[s.Name] = s.Kind
+		} else if s.Kind != "" && s.Kind != k {
+			return fmt.Errorf("parameter %q is %s in the text and %s in params", s.Name, s.Kind, k)
+		}
+	}
+	names := make([]string, 0, len(kinds))
+	for n := range kinds {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		v, ok := params[n]
+		if !ok {
+			return fmt.Errorf("parameter %q is missing", n)
+		}
+		if err := checkValue(kinds[n], v); err != nil {
+			return fmt.Errorf("parameter %q (%s): %w", n, kinds[n], err)
+		}
+	}
+	var extra []string
+	for n := range params {
+		if _, ok := kinds[n]; !ok {
+			extra = append(extra, n)
+		}
+	}
+	if len(extra) > 0 {
+		sort.Strings(extra)
+		return fmt.Errorf("unexpected parameter %q", strings.Join(extra, ", "))
+	}
+	return nil
+}
+
+func Render(c Catalog, code string, params map[string]any, locale string) (string, error) {
+	if locale != "en" {
+		return "", fmt.Errorf("locale %q is not supported yet, only \"en\"", locale)
+	}
+	e, ok := c.lookup(code)
+	if !ok {
+		return "", fmt.Errorf("code %q is not in the catalog", code)
+	}
+	segs, err := ParseTemplate(e.EN)
+	if err != nil {
+		return "", fmt.Errorf("code %q: %w", code, err)
+	}
+	if err := checkParams(e, segs, params); err != nil {
+		return "", fmt.Errorf("code %q: %w", code, err)
+	}
+	var b strings.Builder
+	for _, s := range segs {
+		if !s.Param {
+			b.WriteString(s.Text)
+			continue
+		}
+		kind := s.Kind
+		if kind == "" {
+			kind = e.Params[s.Name]
+		}
+		b.WriteString(formatValue(kind, params[s.Name]))
+	}
+	return b.String(), nil
+}
+
+func Validate(f File, c Catalog) []error {
+	var errs []error
+	groups := [][]Stage{f.IntegrityChecks, f.Stages, f.AntiCheat, f.Extensions}
+	for _, g := range groups {
+		for _, s := range g {
+			for _, r := range s.Requirements {
+				if err := validateRequirement(r, c); err != nil {
+					errs = append(errs, fmt.Errorf("requirement %s: %w", r.ID, err))
+				}
+			}
+		}
+	}
+	return errs
+}
+
+func validateRequirement(r Requirement, c Catalog) error {
+	if r.Status == Pass {
+		if r.Code != "" {
+			return fmt.Errorf("passes but carries the code %q", r.Code)
+		}
+		return nil
+	}
+	if r.Code == "" {
+		return fmt.Errorf("status %s has no code", r.Status)
+	}
+	e, ok := c.lookup(r.Code)
+	if !ok {
+		return fmt.Errorf("code %q is not in the catalog", r.Code)
+	}
+	segs, err := ParseTemplate(e.EN)
+	if err != nil {
+		return fmt.Errorf("code %q: %w", r.Code, err)
+	}
+	if err := checkParams(e, segs, r.Params); err != nil {
+		return fmt.Errorf("code %q: %w", r.Code, err)
+	}
+	return nil
+}
