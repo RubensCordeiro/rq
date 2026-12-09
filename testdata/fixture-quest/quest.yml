@@ -1,0 +1,7 @@
+id: fixture/hello-counter
+title: Hello Counter
+required: true
+fixture: true
+sandbox:
+  kind: services
+services: []

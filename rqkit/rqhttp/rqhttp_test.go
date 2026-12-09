@@ -18,7 +18,7 @@ import (
 func runCheck(t *testing.T, appURL string, channels string, timeout time.Duration, check func(t *rqkit.T)) (int, results.PartRequirement) {
 	t.Helper()
 	tt := rqkit.Tester{
-		Manifest: []byte("id: demo\nversion: 1.0.0\nkind: challenge\nchannels: [" + channels + "]\nstages:\n  - id: S1\n"),
+		Manifest: []byte("id: demo\nchallenge_version: 1.0.0\nkind: challenge\nchannels: [" + channels + "]\nstages:\n  - id: S1\n"),
 		Stages: []rqkit.Stage{{ID: "S1", Title: "One", Requirements: []rqkit.Requirement{
 			{ID: "S1.R1", Title: "x", Timeout: timeout, Check: check},
 		}}},

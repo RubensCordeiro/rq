@@ -18,11 +18,11 @@ const (
 var requirementID = regexp.MustCompile(`^S[0-9]+\.R[0-9]+$`)
 
 type Manifest struct {
-	ID       string   `yaml:"id"`
-	Version  string   `yaml:"version"`
-	Kind     string   `yaml:"kind"`
-	Channels []string `yaml:"channels"`
-	Stages   []struct {
+	ID               string   `yaml:"id"`
+	ChallengeVersion string   `yaml:"challenge_version"`
+	Kind             string   `yaml:"kind"`
+	Channels         []string `yaml:"channels"`
+	Stages           []struct {
 		ID string `yaml:"id"`
 	} `yaml:"stages"`
 }

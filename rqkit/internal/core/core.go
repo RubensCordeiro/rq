@@ -233,7 +233,7 @@ func newPart(env runEnv, m Manifest) results.Part {
 	return results.Part{
 		Version:          1,
 		Challenge:        m.ID,
-		ChallengeVersion: m.Version,
+		ChallengeVersion: m.ChallengeVersion,
 		Status:           results.Pass,
 		Integrity:        results.IntegrityOK,
 		Stages:           []results.PartStage{},
