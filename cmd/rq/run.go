@@ -15,10 +15,11 @@ type command struct {
 	summary   string
 	needsRepo bool
 	needsLock bool
+	flags     func(fs *flag.FlagSet, a *Args)
 	run       func(ctx context.Context, env Env, args Args) (Report, error)
 }
 
-var commands = []command{versionCommand}
+var commands = []command{versionCommand, loginCommand, logoutCommand}
 
 type globals struct {
 	server  string
@@ -54,6 +55,7 @@ type parsed struct {
 	g    globals
 	name string
 	rest []string
+	args Args
 	err  error
 }
 
@@ -77,6 +79,9 @@ func parseArgs(args []string) parsed {
 	}
 	fs = newFlagSet()
 	p.g.register(fs)
+	if cmd := findCommand(p.name); cmd != nil && cmd.flags != nil {
+		cmd.flags(fs, &p.args)
+	}
 	if err := fs.Parse(rest); err != nil {
 		p.err = playerError("%v", err)
 	}
@@ -97,11 +102,12 @@ func run(ctx context.Context, args []string, env Env) int {
 	if cmd == nil {
 		return finish(ctx, env, Report{}, playerError("unknown command %q\n\n%s", p.name, commandList()))
 	}
-	report, err := execute(ctx, env, p.g, cmd, p.rest)
+	p.args.Pos = p.rest
+	report, err := execute(ctx, env, p.g, cmd, p.args)
 	return finish(ctx, env, report, err)
 }
 
-func execute(ctx context.Context, env Env, g globals, cmd *command, rest []string) (Report, error) {
+func execute(ctx context.Context, env Env, g globals, cmd *command, args Args) (Report, error) {
 	env.Verbose = g.verbose
 	env.NoColor = g.noColor || env.Getenv("NO_COLOR") != "" || !env.StdoutTTY
 	env.ConfigDir = dirOrDefault(env.Getenv("RQ_CONFIG_DIR"), env.Home, ".config", "rq")
@@ -126,7 +132,7 @@ func execute(ctx context.Context, env Env, g globals, cmd *command, rest []strin
 		}
 		defer release()
 	}
-	return cmd.run(ctx, env, Args{Pos: rest})
+	return cmd.run(ctx, env, args)
 }
 
 func finish(ctx context.Context, env Env, report Report, err error) int {

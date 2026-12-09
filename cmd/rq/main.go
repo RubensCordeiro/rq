@@ -23,6 +23,7 @@ func realMain() int {
 	home, _ := os.UserHomeDir()
 	cwd, _ := os.Getwd()
 	return run(ctx, os.Args[1:], Env{
+		Stdin:     os.Stdin,
 		Stdout:    os.Stdout,
 		Stderr:    os.Stderr,
 		Getenv:    os.Getenv,
