@@ -1,0 +1,42 @@
+services:
+  app:
+    image: python:3.14.11-slim@sha256:4f5e968fa5626f4e8cd05b669f930d985d25643c98017d71e4a013f42c5debe0
+    profiles: [app]
+    command: ["python", "-u", "/app/app.py"]
+    working_dir: /app
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    ports:
+      - "127.0.0.1:${RQ_APP_PORT:-8000}:8000"
+    volumes:
+      - ./challenge/starter:/app:ro
+    mem_limit: 512m
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request, urllib.error\ntry:\n    urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)\nexcept urllib.error.HTTPError:\n    pass"
+      interval: 1s
+      timeout: 3s
+      retries: 30
+      start_period: 1s
+
+  test:
+    image: rq-fixture-hello-counter-tester:local
+    pull_policy: never
+    profiles: [test]
+    environment:
+      RQ_APP_URL: http://app:8000
+      RQ_STAGES: ${RQ_STAGES:-S1,S2}
+      RQ_SEED: ${RQ_SEED:-fixture}
+      RQ_NONCE: ${RQ_NONCE:-fixture}
+      RQ_OUT: /out
+    volumes:
+      - ${RQ_OUT_DIR:-./.rq-out}:/out
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "/tester", "describe"]
+      interval: 30s
+      timeout: 5s
+      retries: 1

@@ -1,0 +1,12 @@
+id: fixture/hello-counter
+title: Hello Counter
+size: S
+challenge_version: 1.0.0
+channels: [http]
+stages:
+  - id: S1
+    name: It runs
+    kind: gate
+  - id: S2
+    name: It counts
+    kind: gate

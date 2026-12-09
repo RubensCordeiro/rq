@@ -1,0 +1,10 @@
+starter:
+  S1.R1: fail
+  S1.R2: fail
+  S2.R1: fail
+  S2.R2: fail
+solution:
+  S1.R1: pass
+  S1.R2: pass
+  S2.R1: pass
+  S2.R2: pass

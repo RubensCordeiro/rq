@@ -26,7 +26,7 @@ func failing(id string) rqkit.Requirement {
 
 func manifestFor(tt rqkit.Tester, channels ...string) []byte {
 	var b strings.Builder
-	b.WriteString("id: demo\nversion: 1.0.0\nkind: challenge\nchannels: [" + strings.Join(channels, ", ") + "]\nstages:\n")
+	b.WriteString("id: demo\nchallenge_version: 1.0.0\nkind: challenge\nchannels: [" + strings.Join(channels, ", ") + "]\nstages:\n")
 	for _, s := range tt.Stages {
 		b.WriteString("  - id: " + s.ID + "\n")
 	}
@@ -248,5 +248,16 @@ func TestRunDetailKeepsTwentyLinesOfTwoHundredCharacters(t *testing.T) {
 	d := p.Stages[0].Requirements[0].Detail
 	if len(d) != 20 || len([]rune(d[0])) != 200 {
 		t.Fatalf("%d lines, first has %d characters", len(d), len([]rune(d[0])))
+	}
+}
+
+func TestRunReadsChallengeVersionFromAKitManifest(t *testing.T) {
+	tt := rqkit.Tester{
+		Manifest: []byte("id: demo/quest\nchallenge_version: 2.1.0\nstages:\n  - id: S1\n"),
+		Stages:   []rqkit.Stage{{ID: "S1", Title: "First", Requirements: []rqkit.Requirement{pass("S1.R1")}}},
+	}
+	_, p := runWith(t, tt, "S1")
+	if p.ChallengeVersion != "2.1.0" || p.Challenge != "demo/quest" {
+		t.Fatalf("challenge %q version %q", p.Challenge, p.ChallengeVersion)
 	}
 }

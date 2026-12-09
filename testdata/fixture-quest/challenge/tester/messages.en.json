@@ -1,0 +1,28 @@
+{
+  "challenge": "fixture/hello-counter",
+  "messages": {
+    "count_delta": {
+      "en": "count rose by {got}, expected {want}",
+      "tip": "each POST /hit adds exactly 1",
+      "params": {
+        "got": "int",
+        "want": "int"
+      }
+    },
+    "count_not_integer": {
+      "en": "{path} did not return an integer count",
+      "tip": "answer with JSON like {\"count\": 0}",
+      "params": {
+        "path": "id"
+      }
+    }
+  },
+  "titles": {
+    "S1": "It runs",
+    "S1.R1": "GET /health answers 200",
+    "S1.R2": "GET /count answers 200 with an integer count",
+    "S2": "It counts",
+    "S2.R1": "POST /hit answers 200",
+    "S2.R2": "three more hits raise count by exactly 3"
+  }
+}
