@@ -1,0 +1,38 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+)
+
+const (
+	exitOK          = 0
+	exitPlayer      = 1
+	exitFault       = 2
+	exitOffline     = 3
+	exitInterrupted = 130
+)
+
+type ExitError struct {
+	Code int
+	Msg  string
+}
+
+func (e *ExitError) Error() string { return e.Msg }
+
+func playerError(format string, args ...any) error {
+	return &ExitError{Code: exitPlayer, Msg: fmt.Sprintf(format, args...)}
+}
+
+func exitCodeOf(ctx context.Context, err error) (int, string) {
+	var ee *ExitError
+	switch {
+	case errors.As(err, &ee):
+		return ee.Code, ee.Msg
+	case ctx.Err() != nil || errors.Is(err, context.Canceled):
+		return exitInterrupted, "interrupted"
+	default:
+		return exitFault, err.Error()
+	}
+}
