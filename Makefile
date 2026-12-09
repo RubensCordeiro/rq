@@ -29,5 +29,5 @@ fixture-image:
 
 .PHONY: check-docker
 check-docker: fixture-image
-	@go test -tags e2e -count=1 ./e2e/...
+	@go test -tags e2e -count=1 ./e2e/... ./internal/stack/...
 	@echo "check-docker: ok"
