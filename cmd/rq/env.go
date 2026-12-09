@@ -13,6 +13,7 @@ type Build struct {
 }
 
 type Env struct {
+	Stdin     io.Reader
 	Stdout    io.Writer
 	Stderr    io.Writer
 	Getenv    func(string) string
@@ -24,6 +25,7 @@ type Env struct {
 	Build     Build
 
 	Server    *url.URL
+	API       func(*url.URL) Server
 	ConfigDir string
 	RepoDir   string
 	JSON      bool
@@ -39,7 +41,9 @@ func (e Env) Progress() io.Writer {
 }
 
 type Args struct {
-	Pos []string
+	Pos   []string
+	Token string
+	All   bool
 }
 
 type Report struct {

@@ -31,6 +31,7 @@ func newHarness(t *testing.T) *harness {
 	h.vars["RQ_CONFIG_DIR"] = t.TempDir()
 	h.vars["RQ_CACHE_DIR"] = t.TempDir()
 	h.env = Env{
+		Stdin:  strings.NewReader(""),
 		Stdout: h.stdout,
 		Stderr: h.stderr,
 		Getenv: func(k string) string { return h.vars[k] },
