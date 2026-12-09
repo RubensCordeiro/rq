@@ -19,7 +19,7 @@ type command struct {
 	run       func(ctx context.Context, env Env, args Args) (Report, error)
 }
 
-var commands = []command{versionCommand, loginCommand, logoutCommand}
+var commands = []command{versionCommand, loginCommand, logoutCommand, doctorCommand}
 
 type globals struct {
 	server  string
@@ -112,11 +112,12 @@ func execute(ctx context.Context, env Env, g globals, cmd *command, args Args) (
 	env.NoColor = g.noColor || env.Getenv("NO_COLOR") != "" || !env.StdoutTTY
 	env.ConfigDir = dirOrDefault(env.Getenv("RQ_CONFIG_DIR"), env.Home, ".config", "rq")
 
-	server, err := resolveServer(env, g.server)
+	server, source, err := resolveServer(env, g.server)
 	if err != nil {
 		return Report{}, err
 	}
 	env.Server = server
+	env.ServerSrc = source
 
 	if cmd.needsRepo || cmd.needsLock {
 		dir, err := findRepo(env.Cwd, g.repo)
@@ -142,6 +143,8 @@ func finish(ctx context.Context, env Env, report Report, err error) int {
 		code, msg = exitCodeOf(ctx, err)
 	} else if ctx.Err() != nil {
 		code, msg = exitInterrupted, "interrupted"
+	} else if report.Exit != 0 {
+		code = report.Exit
 	}
 
 	if env.JSON {
@@ -151,14 +154,14 @@ func finish(ctx context.Context, env Env, report Report, err error) int {
 		}
 		obj["ok"] = code == exitOK
 		obj["exit"] = code
-		if code != exitOK {
+		if msg != "" {
 			obj["error"] = msg
 		}
 		enc := json.NewEncoder(env.Stdout)
 		_ = enc.Encode(obj)
 		return code
 	}
-	if code != exitOK {
+	if msg != "" {
 		fmt.Fprintf(env.Stderr, "rq: %s\n", msg)
 		return code
 	}

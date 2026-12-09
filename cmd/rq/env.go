@@ -3,7 +3,10 @@ package main
 import (
 	"io"
 	"net/url"
+	"os"
 	"time"
+
+	"github.com/RubensCordeiro/rq/internal/stack"
 )
 
 type Build struct {
@@ -24,13 +27,26 @@ type Env struct {
 	StdoutTTY bool
 	Build     Build
 
+	Engine    stack.Engine
 	Server    *url.URL
+	ServerSrc string
 	API       func(*url.URL) Server
 	ConfigDir string
 	RepoDir   string
 	JSON      bool
 	Verbose   bool
 	NoColor   bool
+}
+
+func (e Env) engine() stack.Engine {
+	if e.Engine != nil {
+		return e.Engine
+	}
+	var verbose io.Writer
+	if e.Verbose {
+		verbose = e.Stderr
+	}
+	return stack.NewCLI(os.Environ(), verbose)
 }
 
 func (e Env) Progress() io.Writer {
@@ -49,4 +65,5 @@ type Args struct {
 type Report struct {
 	Text   string
 	Fields map[string]any
+	Exit   int
 }

@@ -23,40 +23,44 @@ func dirOrDefault(override, home string, parts ...string) string {
 	return filepath.Join(append([]string{home}, parts...)...)
 }
 
-func resolveServer(env Env, flagValue string) (*url.URL, error) {
-	raw := flagValue
+func resolveServer(env Env, flagValue string) (*url.URL, string, error) {
+	raw, source := flagValue, "flag"
 	if raw == "" {
-		raw = env.Getenv("RQ_SERVER")
+		raw, source = env.Getenv("RQ_SERVER"), "environment"
 	}
 	if raw == "" {
-		fromConfig, err := serverFromConfig(env.ConfigDir)
+		cfg, err := readConfig(env.ConfigDir)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
-		raw = fromConfig
+		raw, source = cfg.Server, "config file"
 	}
 	if raw == "" {
-		raw = defaultServer
+		raw, source = defaultServer, "default"
 	}
-	return parseServer(raw)
+	u, err := parseServer(raw)
+	return u, source, err
 }
 
-func serverFromConfig(dir string) (string, error) {
+type config struct {
+	Server     string `json:"server"`
+	CatalogURL string `json:"catalog_url"`
+}
+
+func readConfig(dir string) (config, error) {
 	path := filepath.Join(dir, "config.json")
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
+		return config{}, nil
 	}
 	if err != nil {
-		return "", playerError("cannot read %s: %v", path, err)
+		return config{}, playerError("cannot read %s: %v", path, err)
 	}
-	var cfg struct {
-		Server string `json:"server"`
-	}
+	var cfg config
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return "", playerError("%s is not valid JSON: %v", path, err)
+		return config{}, playerError("%s is not valid JSON: %v", path, err)
 	}
-	return cfg.Server, nil
+	return cfg, nil
 }
 
 func parseServer(raw string) (*url.URL, error) {
