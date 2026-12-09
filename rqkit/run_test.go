@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/RubensCordeiro/rq/rqkit"
 	"github.com/RubensCordeiro/rq/rqkit/results"
@@ -23,11 +24,23 @@ func failing(id string) rqkit.Requirement {
 	}}
 }
 
+func manifestFor(tt rqkit.Tester, channels ...string) []byte {
+	var b strings.Builder
+	b.WriteString("id: demo\nversion: 1.0.0\nkind: challenge\nchannels: [" + strings.Join(channels, ", ") + "]\nstages:\n")
+	for _, s := range tt.Stages {
+		b.WriteString("  - id: " + s.ID + "\n")
+	}
+	return []byte(b.String())
+}
+
 func runWith(t *testing.T, tt rqkit.Tester, stages string) (int, results.Part) {
 	t.Helper()
+	if tt.Manifest == nil {
+		tt.Manifest = manifestFor(tt)
+	}
 	dir := t.TempDir()
 	env := map[string]string{"RQ_STAGES": stages, "RQ_SEED": "abc", "RQ_NONCE": "n1", "RQ_OUT": dir}
-	code := rqkit.Run(tt, env, nil)
+	code := rqkit.RunGrace(tt, env, nil, 20*time.Millisecond)
 	p, err := results.ReadPart(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -168,8 +181,9 @@ func collect(t *testing.T, seed string, ids ...string) map[string][3]uint64 {
 		reqs = append(reqs, rqkit.Requirement{ID: id, Title: id, Check: func(t *rqkit.T) { got[id] = draw(t) }})
 	}
 	tt := rqkit.Tester{Stages: []rqkit.Stage{{ID: "S1", Title: "One", Requirements: reqs}}}
+	tt.Manifest = manifestFor(tt)
 	env := map[string]string{"RQ_STAGES": "S1", "RQ_SEED": seed, "RQ_NONCE": "n", "RQ_OUT": t.TempDir()}
-	rqkit.Run(tt, env, nil)
+	rqkit.RunGrace(tt, env, nil, 20*time.Millisecond)
 	return got
 }
 
