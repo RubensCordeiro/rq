@@ -34,6 +34,7 @@ type Env struct {
 	ServerSrc string
 	API       func(*url.URL) Server
 	ConfigDir string
+	CacheDir  string
 	RepoDir   string
 	JSON      bool
 	Verbose   bool
