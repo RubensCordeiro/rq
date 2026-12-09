@@ -19,7 +19,7 @@ type command struct {
 	run       func(ctx context.Context, env Env, args Args) (Report, error)
 }
 
-var commands = []command{versionCommand, loginCommand, logoutCommand, doctorCommand}
+var commands = []command{versionCommand, initCommand, loginCommand, logoutCommand, doctorCommand}
 
 type globals struct {
 	server  string
