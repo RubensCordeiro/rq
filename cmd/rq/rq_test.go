@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -531,4 +532,31 @@ func TestHelperProcess(t *testing.T) {
 		}
 	}
 	main()
+}
+
+func TestFlagsAfterPositionalsAreParsedAndDoubleDashEndsFlags(t *testing.T) {
+	var got Args
+	withCommands(t, command{
+		name:  "echo",
+		flags: func(fs *flag.FlagSet, a *Args) { fs.StringVar(&a.Lang, "lang", "", "") },
+		run: func(_ context.Context, _ Env, a Args) (Report, error) {
+			got = a
+			return Report{}, nil
+		},
+	})
+	h := newHarness(t)
+	if code := h.run("echo", "one", "--lang", "x", "two", "--", "--lang", "three"); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.stderr.String())
+	}
+	if got.Lang != "x" || strings.Join(got.Pos, ",") != "one,two,--lang,three" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestParseArgsTakesFlagsAfterPositionalsAndStopsAtDoubleDash(t *testing.T) {
+	withCommands(t, command{name: "echo", flags: func(fs *flag.FlagSet, a *Args) { fs.StringVar(&a.Lang, "lang", "", "") }})
+	p := parseArgs([]string{"echo", "one", "--lang", "x", "two", "--", "--lang", "three"})
+	if p.err != nil || p.args.Lang != "x" || strings.Join(p.rest, ",") != "one,two,--lang,three" {
+		t.Fatalf("%+v", p)
+	}
 }

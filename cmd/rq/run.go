@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -19,7 +20,7 @@ type command struct {
 	run       func(ctx context.Context, env Env, args Args) (Report, error)
 }
 
-var commands = []command{versionCommand, initCommand, loginCommand, logoutCommand, doctorCommand}
+var commands = []command{versionCommand, initCommand, loginCommand, logoutCommand, doctorCommand, questCommand}
 
 type globals struct {
 	server  string
@@ -82,11 +83,23 @@ func parseArgs(args []string) parsed {
 	if cmd := findCommand(p.name); cmd != nil && cmd.flags != nil {
 		cmd.flags(fs, &p.args)
 	}
-	if err := fs.Parse(rest); err != nil {
-		p.err = playerError("%v", err)
+	var tail []string
+	if i := slices.Index(rest, "--"); i >= 0 {
+		rest, tail = rest[:i], rest[i+1:]
 	}
-	p.rest = fs.Args()
-	return p
+	for {
+		if err := fs.Parse(rest); err != nil {
+			p.err = playerError("%v", err)
+			return p
+		}
+		more := fs.Args()
+		if len(more) == 0 {
+			p.rest = append(p.rest, tail...)
+			return p
+		}
+		p.rest = append(p.rest, more[0])
+		rest = more[1:]
+	}
 }
 
 func run(ctx context.Context, args []string, env Env) int {
@@ -111,6 +124,7 @@ func execute(ctx context.Context, env Env, g globals, cmd *command, args Args) (
 	env.Verbose = g.verbose
 	env.NoColor = g.noColor || env.Getenv("NO_COLOR") != "" || !env.StdoutTTY
 	env.ConfigDir = dirOrDefault(env.Getenv("RQ_CONFIG_DIR"), env.Home, ".config", "rq")
+	env.CacheDir = dirOrDefault(env.Getenv("RQ_CACHE_DIR"), env.Home, ".cache", "rq")
 
 	server, source, err := resolveServer(env, g.server)
 	if err != nil {

@@ -4,13 +4,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func get(t *testing.T, token string) *http.Response {
 	t.Helper()
-	srv := httptest.NewServer(newHandler([]byte(sampleCatalog)))
+	srv := httptest.NewServer(newKitsHandler([]byte(sampleCatalog), ""))
 	t.Cleanup(srv.Close)
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/me", nil)
 	if token != "" {
@@ -62,5 +64,29 @@ func TestServesTheCatalogAtTheKitsPath(t *testing.T) {
 	}
 	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
 		t.Fatalf("content type %q", ct)
+	}
+}
+
+func TestKitsFolderIsServedUnderKitsAndReplacesTheCatalogFile(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "files"), 0o755)
+	os.WriteFile(filepath.Join(dir, "catalog.json"), []byte(`{"schema":1,"from":"folder"}`), 0o644)
+	os.WriteFile(filepath.Join(dir, "files", "abc.tar.zst"), []byte("kit bytes"), 0o644)
+	srv := httptest.NewServer(newKitsHandler([]byte(sampleCatalog), dir))
+	defer srv.Close()
+	for path, want := range map[string]string{"/kits/catalog.json": `"from":"folder"`, "/kits/files/abc.tar.zst": "kit bytes"} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 || !strings.Contains(string(body), want) {
+			t.Errorf("%s: %d %q", path, resp.StatusCode, body)
+		}
+	}
+	resp, _ := http.Get(srv.URL + "/kits/files/missing")
+	if resp.StatusCode != 404 {
+		t.Errorf("missing file: %d", resp.StatusCode)
 	}
 }
