@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/url"
 	"os"
@@ -28,6 +29,7 @@ type Env struct {
 	Build     Build
 
 	Engine    stack.Engine
+	Git       func(ctx context.Context, dir string, args ...string) error
 	Server    *url.URL
 	ServerSrc string
 	API       func(*url.URL) Server
@@ -60,6 +62,7 @@ type Args struct {
 	Pos   []string
 	Token string
 	All   bool
+	Lang  string
 }
 
 type Report struct {
