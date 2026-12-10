@@ -53,7 +53,11 @@ func (c *CLI) Up(ctx context.Context, p Project, o UpOpts) error {
 		timeout = defaultWaitTimeout
 	}
 	secs := int((timeout + time.Second - 1) / time.Second)
-	rest := append([]string{"-d", "--wait", "--wait-timeout", strconv.Itoa(secs)}, o.Services...)
+	rest := []string{"-d", "--wait", "--wait-timeout", strconv.Itoa(secs)}
+	if o.ForceRecreate {
+		rest = append(rest, "--force-recreate")
+	}
+	rest = append(rest, o.Services...)
 	_, out, exit, err := c.compose(ctx, p, "up", rest...)
 	if err != nil || exit == 0 {
 		return err
@@ -198,12 +202,17 @@ func composeArgs(p Project, verb string, rest ...string) (args []string, dir str
 }
 
 func (c *CLI) exec(ctx context.Context, dir string, args []string, stdout, stderr io.Writer) (int, error) {
+	return c.execInput(ctx, dir, args, nil, stdout, stderr)
+}
+
+func (c *CLI) execInput(ctx context.Context, dir string, args []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	if c.verbose != nil {
 		fmt.Fprintln(c.verbose, shellLine(args))
 	}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = dir
 	cmd.Env = c.environ
+	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	err := cmd.Run()

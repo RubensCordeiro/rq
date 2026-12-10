@@ -2,18 +2,23 @@ package stacktest
 
 import (
 	"context"
+	"fmt"
 	"sync"
 
 	"github.com/RubensCordeiro/rq/internal/stack"
 )
 
 type Call struct {
-	Method  string
-	Project stack.Project
-	Up      stack.UpOpts
-	Run     stack.RunOpts
-	Volumes bool
-	Stop    []string
+	Method    string
+	Project   stack.Project
+	Up        stack.UpOpts
+	Run       stack.RunOpts
+	Volumes   bool
+	Stop      []string
+	Container string
+	Exec      stack.ExecOpts
+	NetOp     stack.NetOp
+	Network   string
 }
 
 type Fake struct {
@@ -33,6 +38,13 @@ type Fake struct {
 	HostErr    error
 	Usage      map[string]int64
 	UsageErr   error
+
+	ExecFunc    func(container string, o stack.ExecOpts) (int, error)
+	NetworkErr  error
+	Inspections map[string]stack.ContainerInfo
+	InspectErr  error
+	ProjectList []stack.ProjectInfo
+	ProjectsErr error
 }
 
 var _ stack.Engine = (*Fake)(nil)
@@ -94,4 +106,34 @@ func (f *Fake) Host(context.Context) (stack.HostInfo, error) {
 func (f *Fake) DiskUsage(context.Context) (map[string]int64, error) {
 	f.record(Call{Method: "DiskUsage"})
 	return f.Usage, f.UsageErr
+}
+
+func (f *Fake) Exec(_ context.Context, container string, o stack.ExecOpts) (int, error) {
+	f.record(Call{Method: "Exec", Container: container, Exec: o})
+	if f.ExecFunc != nil {
+		return f.ExecFunc(container, o)
+	}
+	return 0, nil
+}
+
+func (f *Fake) Network(_ context.Context, op stack.NetOp, network, container string) error {
+	f.record(Call{Method: "Network", NetOp: op, Network: network, Container: container})
+	return f.NetworkErr
+}
+
+func (f *Fake) Inspect(_ context.Context, container string) (stack.ContainerInfo, error) {
+	f.record(Call{Method: "Inspect", Container: container})
+	if f.InspectErr != nil {
+		return stack.ContainerInfo{}, f.InspectErr
+	}
+	info, ok := f.Inspections[container]
+	if !ok {
+		return stack.ContainerInfo{}, fmt.Errorf("no such container: %s", container)
+	}
+	return info, nil
+}
+
+func (f *Fake) Projects(context.Context) ([]stack.ProjectInfo, error) {
+	f.record(Call{Method: "Projects"})
+	return f.ProjectList, f.ProjectsErr
 }
