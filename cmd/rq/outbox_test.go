@@ -88,7 +88,7 @@ func newOutboxCase(t *testing.T) outboxCase {
 func (c outboxCase) login() { c.h.login(c.site.URL, "good") }
 
 func (c outboxCase) test(args ...string) int {
-	return c.h.run(append([]string{"test", "--server", c.site.URL}, args...)...)
+	return c.h.run(append([]string{"test", "--all", "--server", c.site.URL}, args...)...)
 }
 
 func (c outboxCase) submit(args ...string) int {

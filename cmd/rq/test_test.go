@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -311,7 +312,7 @@ func TestTestJSONHasTheStageAndRequirements(t *testing.T) {
 	reqs, _ := s1["requirements"].([]any)
 	r1, _ := reqs[0].(map[string]any)
 	if out["ok"] != false || out["exit"] != float64(1) || out["status"] != "fail" || out["integrity"] != "ok" ||
-		len(stages) != 1 || s1["id"] != "S1" || s1["status"] != "fail" || len(reqs) != 2 || r1["id"] != "S1.R1" || r1["code"] != "rq.http.status" {
+		len(stages) != 2 || s1["id"] != "S1" || s1["status"] != "fail" || len(reqs) != 2 || r1["id"] != "S1.R1" || r1["code"] != "rq.http.status" {
 		t.Fatalf("json %v", out)
 	}
 	if dir, _ := out["run_dir"].(string); !strings.Contains(dir, filepath.Join(".rq", "run")) {
@@ -368,12 +369,12 @@ func newestRun(t *testing.T, repo string) string {
 	return dirs[0]
 }
 
-func TestNoArgumentRunsEveryStageInOrderAndPasses(t *testing.T) {
+func TestAllRunsEveryStageInOrderAndPasses(t *testing.T) {
 	h, repo, eng := testQuest(t)
 	runs := bothPass()
 	testerByStage(t, eng, runs)
 
-	code := h.run("test")
+	code := h.run("test", "--all")
 
 	out := h.stdout.String()
 	if code != 0 || !strings.Contains(out, "pass: 2 of 2 Stages in 0 s") || !strings.Contains(out, "S2.R2 pass") {
@@ -399,7 +400,7 @@ func TestAFailedFirstStageStopsTheRunAndGivesFail(t *testing.T) {
 	runs["S1"] = stageRun{&bad, 1}
 	testerByStage(t, eng, runs)
 
-	code := h.run("test")
+	code := h.run("test", "--all")
 
 	if code != 1 || len(runCalls(eng))-len(describeCalls(eng)) != 1 || !strings.Contains(h.stdout.String(), "fail: 0 of 2 Stages") {
 		t.Fatalf("exit %d runs %d:\n%s%s", code, len(runCalls(eng)), h.stdout.String(), h.stderr.String())
@@ -431,7 +432,7 @@ func TestResultsJSONIsTheBytesBuildReturned(t *testing.T) {
 	runs := bothPass()
 	testerByStage(t, eng, runs)
 
-	h.run("test")
+	h.run("test", "--all")
 
 	got, err := os.ReadFile(filepath.Join(newestRun(t, repo), "results.json"))
 	if err != nil {
@@ -450,14 +451,14 @@ func TestResultsJSONIsTheBytesBuildReturned(t *testing.T) {
 	}
 }
 
-func TestStateRecordsTheStagesPassedAndTheLastRun(t *testing.T) {
+func TestStateRecordsTheStatusOfEachStageAndTheLastRun(t *testing.T) {
 	h, repo, eng := testQuest(t)
 	runs := bothPass()
 	bad := stagePart("S2", results.Fail, failReq("S2.R1", "wrong", ""))
 	runs["S2"] = stageRun{&bad, 1}
 	testerByStage(t, eng, runs)
 
-	h.run("test")
+	h.run("test", "--all")
 
 	data, err := os.ReadFile(filepath.Join(repo, ".rq", "state.json"))
 	if err != nil {
@@ -466,8 +467,8 @@ func TestStateRecordsTheStagesPassedAndTheLastRun(t *testing.T) {
 	var st struct {
 		ActiveQuest string `json:"active_quest"`
 		Quests      map[string]struct {
-			StagesPassed []string `json:"stages_passed"`
-			LastRun      struct {
+			Stages  map[string]string `json:"stages"`
+			LastRun struct {
 				Nonce  string `json:"nonce"`
 				Status string `json:"status"`
 			} `json:"last_run"`
@@ -477,7 +478,7 @@ func TestStateRecordsTheStagesPassedAndTheLastRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := st.Quests["fixture/hello-counter"]
-	if st.ActiveQuest != "fixture/hello-counter" || !slices.Equal(q.StagesPassed, []string{"S1"}) ||
+	if st.ActiveQuest != "fixture/hello-counter" || !maps.Equal(q.Stages, map[string]string{"S1": "pass", "S2": "fail"}) ||
 		q.LastRun.Status != "fail" || !strings.HasSuffix(newestRun(t, repo), q.LastRun.Nonce) {
 		t.Fatalf("state %s", data)
 	}
@@ -489,7 +490,7 @@ func TestAnErrorRunStillWritesAResultsFileMarkedError(t *testing.T) {
 	delete(runs, "S2")
 	testerByStage(t, eng, runs)
 
-	code := h.run("test")
+	code := h.run("test", "--all")
 
 	if code != 2 || !strings.Contains(h.stdout.String(), "error: 1 of 2 Stages") {
 		t.Fatalf("exit %d:\n%s%s", code, h.stdout.String(), h.stderr.String())

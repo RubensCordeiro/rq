@@ -29,24 +29,30 @@ const (
 	hardStopGrace  = 15 * time.Second
 	appReadyWait   = 30 * time.Second
 	testerLogLines = 20
+
+	msgEveryStagePassed = "Every Stage has passed. Run rq test --all for the whole Gate."
 )
 
 var testCommand = command{
 	name:      "test",
-	summary:   "run the Stages in the Tester (rq test [N])",
+	summary:   "run the current Stage in the Tester (rq test [N | X<n> | --all])",
 	needsRepo: true,
 	needsLock: true,
 	flags: func(fs *flag.FlagSet, a *Args) {
 		fs.BoolVar(&a.NoSubmit, "no-submit", false, "")
+		fs.BoolVar(&a.All, "all", false, "")
 	},
 	run: runTest,
 }
 
-var stageArg = regexp.MustCompile(`^[Ss]?([0-9]+)$`)
+var (
+	stageArg     = regexp.MustCompile(`^[Ss]?([0-9]+)$`)
+	extensionArg = regexp.MustCompile(`^[Xx][0-9]+$`)
+)
 
 func runTest(ctx context.Context, env Env, args Args) (Report, error) {
-	if len(args.Pos) > 1 {
-		return Report{}, playerError("usage: rq test [N]")
+	if len(args.Pos) > 1 || args.All && len(args.Pos) > 0 {
+		return Report{}, playerError("usage: rq test [N | X<n> | --all]")
 	}
 	q, err := loadQuestStack(env, args)
 	if err != nil {
@@ -55,20 +61,50 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	if !q.hasApp {
 		return Report{}, playerError("quests/%s has no challenge folder, so there is nothing to test", q.quest.Folder)
 	}
+	man, err := q.quest.Challenge()
+	if err != nil {
+		return Report{}, err
+	}
+	gate := man.StageIDs()
+	if len(gate) == 0 {
+		return Report{}, &ExitError{Code: exitFault, Msg: "challenge.yml lists no Stages"}
+	}
+	latest, err := latestStages(env.Repo, man)
+	if err != nil {
+		return Report{}, err
+	}
+	current := currentStage(man, latest)
+	var stages []string
+	extension := ""
+	switch {
+	case args.All:
+		stages = gate
+	case len(args.Pos) == 0:
+		if current == "" {
+			return Report{Text: msgEveryStagePassed, Fields: map[string]any{
+				"current_stage": nil,
+				"stages":        stageList(man, latest, nil),
+			}}, nil
+		}
+		fmt.Fprintf(env.Progress(), "Current Stage: %s\n", current)
+		stages = []string{current}
+	case extensionArg.MatchString(args.Pos[0]):
+		if extension, err = pickExtension(man, args.Pos[0]); err != nil {
+			return Report{}, err
+		}
+		stages = []string{extension}
+	default:
+		id, err := pickStage(man, args.Pos[0])
+		if err != nil {
+			return Report{}, err
+		}
+		stages = []string{id}
+	}
 	eng, err := readyEngine(ctx, env)
 	if err != nil {
 		return Report{}, err
 	}
 	warnLowMemory(ctx, env, eng, q.quest)
-	man, err := q.quest.Challenge()
-	if err != nil {
-		return Report{}, err
-	}
-	stages, err := pickStages(man, args.Pos)
-	if err != nil {
-		return Report{}, err
-	}
-	gate := man.StageIDs()
 	lang, err := env.Repo.PlayLanguage()
 	if err != nil {
 		return Report{}, err
@@ -155,14 +191,26 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	if err := results.Write(resultsPath, file); err != nil {
 		return Report{}, &ExitError{Code: exitFault, Msg: fmt.Sprintf("cannot write results.json: %v", err), Err: err}
 	}
-	if err := recordRun(env.Repo, ri, outcomes, file.Status); err != nil {
+	status := file.Status
+	if extension != "" {
+		status = extensionStatus(outcomes[0], file.Status)
+	}
+	if err := recordRun(env.Repo, ri, outcomes, status); err != nil {
 		return Report{}, err
 	}
-	report := testReport(outcomes, file, ri, env.Now().Sub(ri.started))
+	if latest, err = latestStages(env.Repo, man); err != nil {
+		return Report{}, err
+	}
+	report := testReport(outcomes, file, status, extension, latest, ri, env.Now().Sub(ri.started))
+	report.Fields["current_stage"] = nil
+	if current != "" {
+		report.Fields["current_stage"] = current
+	}
 	if lab != nil {
 		report.Fields["machines"] = machineFields(q.machines)
 	}
-	if file.Status == results.Error {
+	// The site refuses a partial run that lists no Stages, so an Extension run on its own is never queued.
+	if status == results.Error || extension != "" {
 		return report, nil
 	}
 	if _, err := enqueue(env.Repo, resultsPath, ri.nonce); errors.Is(err, practice.ErrOutboxFull) {
@@ -314,12 +362,17 @@ type stageOutcome struct {
 }
 
 func (o stageOutcome) stage() results.PartStage {
-	for _, s := range o.part.Stages {
-		if s.ID == o.id {
-			return s
+	s, _ := findStage(o.part, o.id)
+	return s
+}
+
+func findStage(p results.Part, id string) (results.PartStage, bool) {
+	for _, s := range slices.Concat(p.Stages, p.Extensions) {
+		if s.ID == id {
+			return s, true
 		}
 	}
-	return results.PartStage{}
+	return results.PartStage{}, false
 }
 
 func (o stageOutcome) passed() bool {
@@ -364,10 +417,8 @@ func judge(stage, stageDir string, exit int, timedOut bool, hardStop time.Durati
 	if w, ok := want[part.Status]; !ok || w != exit {
 		return testerError("rq.error.tester_panic", fmt.Sprintf("Tester exit %d but part.json says %q%s", exit, part.Status, logTail(stderr)))
 	}
-	for _, s := range part.Stages {
-		if s.ID == stage {
-			return stageOutcome{kind: outcomeStage, part: part}
-		}
+	if _, ok := findStage(part, stage); ok {
+		return stageOutcome{kind: outcomeStage, part: part}
 	}
 	return testerError("rq.error.tester_panic", fmt.Sprintf("part.json has no Stage %s (Tester exit %d)%s", stage, exit, logTail(stderr)))
 }
@@ -430,7 +481,18 @@ func writeErrorLog(runDir string, outcomes []stageOutcome) error {
 	return nil
 }
 
-func testReport(outcomes []stageOutcome, file results.File, ri runInfo, elapsed time.Duration) Report {
+// results.Build never lets an Extension change a run's status, so a run of one Extension is judged here.
+func extensionStatus(o stageOutcome, run results.Status) results.Status {
+	switch {
+	case o.passed():
+		return results.Pass
+	case run == results.Error || o.kind != outcomeStage || o.stage().Status == results.Error:
+		return results.Error
+	}
+	return results.Fail
+}
+
+func testReport(outcomes []stageOutcome, file results.File, status results.Status, extension string, latest map[string]string, ri runInfo, elapsed time.Duration) Report {
 	var b strings.Builder
 	stages := []stageJSON{}
 	passed := 0
@@ -446,21 +508,45 @@ func testReport(outcomes []stageOutcome, file results.File, ri runInfo, elapsed 
 			stages = append(stages, notRunJSON(s))
 		}
 	}
-	fmt.Fprintf(&b, "%s: %d of %d Stages in %d s", file.Status, passed, len(ri.gate), int(elapsed.Round(time.Second)/time.Second))
+	what := fmt.Sprintf("%d of %d Stages", passed, len(ri.gate))
+	if extension != "" {
+		what = "Extension " + extension
+	}
+	fmt.Fprintf(&b, "%s: %s in %d s", status, what, int(elapsed.Round(time.Second)/time.Second))
 	exit := exitOK
-	switch file.Status {
+	switch status {
 	case results.Fail:
 		exit = exitPlayer
 	case results.Error:
 		exit = exitFault
 	}
-	return Report{Text: b.String(), Exit: exit, Fields: map[string]any{
-		"status":    string(file.Status),
+	fields := map[string]any{
+		"status":    string(status),
 		"integrity": file.Integrity,
 		"run_dir":   ri.dir,
 		"nonce":     ri.nonce,
-		"stages":    stages,
-	}}
+	}
+	if extension != "" {
+		fields["extensions"], stages = stages, nil
+	}
+	fields["stages"] = stageList(ri.man, latest, stages)
+	return Report{Text: b.String(), Exit: exit, Fields: fields}
+}
+
+func stageList(m manifest.Manifest, latest map[string]string, ran []stageJSON) []stageJSON {
+	out := []stageJSON{}
+	for _, id := range m.StageIDs() {
+		if i := slices.IndexFunc(ran, func(s stageJSON) bool { return s.ID == id }); i >= 0 {
+			out = append(out, ran[i])
+			continue
+		}
+		status := latest[id]
+		if status == "" {
+			status = string(results.NotRun)
+		}
+		out = append(out, stageJSON{ID: id, Status: status, Requirements: []requirementJSON{}})
+	}
+	return out
 }
 
 func notRunJSON(s results.Stage) stageJSON {
@@ -511,19 +597,21 @@ func (o stageOutcome) render(b *strings.Builder) stageJSON {
 	return out
 }
 
-func pickStages(m manifest.Manifest, pos []string) ([]string, error) {
-	if len(pos) == 0 {
-		ids := m.StageIDs()
-		if len(ids) == 0 {
-			return nil, &ExitError{Code: exitFault, Msg: "challenge.yml lists no Stages"}
-		}
-		return ids, nil
-	}
-	id, err := pickStage(m, pos[0])
+func latestStages(repo practice.Repo, m manifest.Manifest) (map[string]string, error) {
+	st, err := repo.State()
 	if err != nil {
 		return nil, err
 	}
-	return []string{id}, nil
+	return st.Quest(m.ID).StagesFor(m.ChallengeVersion), nil
+}
+
+func currentStage(m manifest.Manifest, latest map[string]string) string {
+	for _, id := range m.StageIDs() {
+		if latest[id] != string(results.Pass) {
+			return id
+		}
+	}
+	return ""
 }
 
 func pickStage(m manifest.Manifest, arg string) (string, error) {
@@ -543,14 +631,31 @@ func pickStage(m manifest.Manifest, arg string) (string, error) {
 	return "", playerError("%s", b.String())
 }
 
+func pickExtension(m manifest.Manifest, arg string) (string, error) {
+	id := strings.ToUpper(arg)
+	var list strings.Builder
+	for _, x := range m.Extensions {
+		if x.ID == id {
+			return id, nil
+		}
+		fmt.Fprintf(&list, "\n  %s  %s", x.ID, x.Title)
+	}
+	if list.Len() == 0 {
+		return "", playerError("no Extension %q. This Challenge has no Extensions.", arg)
+	}
+	return "", playerError("no Extension %q. Extensions:%s", arg, list.String())
+}
+
 func recordRun(repo practice.Repo, ri runInfo, outcomes []stageOutcome, status results.Status) error {
-	passed := map[string]bool{}
+	ran := map[string]string{}
 	for _, o := range outcomes {
-		passed[o.id] = o.passed()
+		if st := o.stage().Status; slices.Contains(ri.gate, o.id) && (st == results.Pass || st == results.Fail) {
+			ran[o.id] = string(st)
+		}
 	}
 	last := practice.LastRun{Nonce: ri.nonce, Status: string(status), At: ri.started.UTC().Format(time.RFC3339)}
 	return repo.UpdateState(func(s *practice.State) {
-		s.Quest(ri.man.ID).RecordRun(ri.man.ChallengeVersion, ri.gate, passed, last)
+		s.Quest(ri.man.ID).RecordRun(ri.man.ChallengeVersion, ran, last)
 	})
 }
 

@@ -3,6 +3,7 @@ package practice
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -61,7 +62,7 @@ func TestUnknownStateKeysSurviveAnUpdateAtBothLevels(t *testing.T) {
 		`{"keep":"me","quests":{"a/b":{"image_hash":"x","challenge_version":"1.0.0"}}}`)
 
 	err := r.UpdateState(func(s *State) {
-		s.Quest("a/b").RecordRun("1.0.0", []string{"S1"}, map[string]bool{"S1": true}, LastRun{Nonce: "n", Status: "pass"})
+		s.Quest("a/b").RecordRun("1.0.0", map[string]string{"S1": "pass"}, LastRun{Nonce: "n", Status: "pass"})
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +84,7 @@ func TestInstallThenRunKeepsBothWritersFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := r.UpdateState(func(s *State) {
-		s.Quest("a/b").RecordRun("1.0.0", []string{"S1", "S2"}, map[string]bool{"S1": true, "S2": false}, LastRun{Nonce: "n"})
+		s.Quest("a/b").RecordRun("1.0.0", map[string]string{"S1": "pass", "S2": "fail"}, LastRun{Nonce: "n"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -93,39 +94,38 @@ func TestInstallThenRunKeepsBothWritersFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := s.Quests["a/b"]
-	if s.ActiveQuest != "a/b" || q.KitSHA256 != "sha" || !slices.Equal(q.StagesPassed, []string{"S1"}) || q.LastRun.Nonce != "n" {
+	if s.ActiveQuest != "a/b" || q.KitSHA256 != "sha" || !maps.Equal(q.Stages, map[string]string{"S1": "pass", "S2": "fail"}) || q.LastRun.Nonce != "n" {
 		t.Fatalf("state %+v quest %+v", s, q)
 	}
 }
 
-func TestRecordRunKeepsEarlierPassesOnlyForTheSameChallengeVersion(t *testing.T) {
-	gate := []string{"S1", "S2", "S3"}
+func TestRecordRunKeepsEarlierResultsOnlyForTheSameChallengeVersion(t *testing.T) {
 	q := &QuestState{}
-	q.RecordRun("1.0.0", gate, map[string]bool{"S1": true}, LastRun{})
-	q.RecordRun("1.0.0", gate, map[string]bool{"S3": true}, LastRun{})
-	if !slices.Equal(q.StagesPassed, []string{"S1", "S3"}) {
-		t.Fatalf("same version: %v", q.StagesPassed)
+	q.RecordRun("1.0.0", map[string]string{"S1": "pass"}, LastRun{})
+	q.RecordRun("1.0.0", map[string]string{"S3": "pass"}, LastRun{})
+	if want := map[string]string{"S1": "pass", "S3": "pass"}; !maps.Equal(q.Stages, want) {
+		t.Fatalf("same version: %v", q.Stages)
 	}
-	q.RecordRun("1.0.0", gate, map[string]bool{"S1": false}, LastRun{})
-	if !slices.Equal(q.StagesPassed, []string{"S3"}) {
-		t.Fatalf("a failed Stage should drop out: %v", q.StagesPassed)
+	q.RecordRun("1.0.0", map[string]string{"S1": "fail"}, LastRun{})
+	if want := map[string]string{"S1": "fail", "S3": "pass"}; !maps.Equal(q.Stages, want) {
+		t.Fatalf("the latest result should win: %v", q.Stages)
 	}
-	q.RecordRun("2.0.0", gate, map[string]bool{"S2": true}, LastRun{})
-	if !slices.Equal(q.StagesPassed, []string{"S2"}) {
-		t.Fatalf("new version: %v", q.StagesPassed)
+	q.RecordRun("2.0.0", map[string]string{"S2": "pass"}, LastRun{})
+	if want := map[string]string{"S2": "pass"}; !maps.Equal(q.Stages, want) {
+		t.Fatalf("new version: %v", q.Stages)
 	}
 }
 
-func TestInstallingANewChallengeVersionClearsTheStagesPassed(t *testing.T) {
+func TestInstallingANewChallengeVersionClearsTheStageResults(t *testing.T) {
 	q := &QuestState{}
-	q.RecordRun("1.0.0", []string{"S1"}, map[string]bool{"S1": true}, LastRun{})
+	q.RecordRun("1.0.0", map[string]string{"S1": "pass"}, LastRun{})
 	q.Installed("sha1", "1.0.0")
-	if !slices.Equal(q.StagesPassed, []string{"S1"}) {
-		t.Fatalf("same version should keep passes: %v", q.StagesPassed)
+	if want := map[string]string{"S1": "pass"}; !maps.Equal(q.Stages, want) {
+		t.Fatalf("same version should keep results: %v", q.Stages)
 	}
 	q.Installed("sha2", "2.0.0")
-	if q.StagesPassed != nil {
-		t.Fatalf("new version should clear passes: %v", q.StagesPassed)
+	if q.Stages != nil {
+		t.Fatalf("new version should clear results: %v", q.Stages)
 	}
 }
 
