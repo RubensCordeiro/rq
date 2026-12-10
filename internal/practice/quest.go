@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -98,6 +99,36 @@ func (q Quest) Services() ([]string, error) {
 		return nil, fmt.Errorf("quests/%s/quest.yml is not valid: %v", q.Folder, err)
 	}
 	return qy.Services, nil
+}
+
+type Machine struct{ Name, IP string }
+
+func (q Quest) Machines() ([]Machine, error) {
+	data, err := os.ReadFile(filepath.Join(q.Dir, "quest.yml"))
+	if err != nil {
+		return nil, fmt.Errorf("cannot read quests/%s/quest.yml: %v", q.Folder, err)
+	}
+	var qy struct {
+		Sandbox struct {
+			Kind string `yaml:"kind"`
+		} `yaml:"sandbox"`
+		Lab struct {
+			Machines map[string]struct {
+				IP string `yaml:"ip"`
+			} `yaml:"machines"`
+		} `yaml:"lab"`
+	}
+	if err := yaml.Unmarshal(data, &qy); err != nil {
+		return nil, fmt.Errorf("quests/%s/quest.yml is not valid: %v", q.Folder, err)
+	}
+	if qy.Sandbox.Kind != "lab" {
+		return nil, nil
+	}
+	var machines []Machine
+	for _, name := range slices.Sorted(maps.Keys(qy.Lab.Machines)) {
+		machines = append(machines, Machine{Name: name, IP: qy.Lab.Machines[name].IP})
+	}
+	return machines, nil
 }
 
 type Requires struct {

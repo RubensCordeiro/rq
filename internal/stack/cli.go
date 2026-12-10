@@ -8,6 +8,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,7 +21,10 @@ const (
 	minComposeMajor    = 2
 )
 
-var scrubbedEnv = []string{"COMPOSE_FILE", "COMPOSE_PROJECT_NAME", "COMPOSE_PROFILES"}
+var scrubbedEnv = []string{
+	"COMPOSE_FILE=", "COMPOSE_PROJECT_NAME=", "COMPOSE_PROFILES=",
+	"RQ_KEYS_DIR=", "RQ_UID=", "RQ_GID=", "RQ_TESTER_SUDO_",
+}
 
 type CLI struct {
 	environ []string
@@ -38,7 +42,7 @@ func scrub(environ []string) []string {
 next:
 	for _, kv := range environ {
 		for _, name := range scrubbedEnv {
-			if strings.HasPrefix(kv, name+"=") {
+			if strings.HasPrefix(kv, name) {
 				continue next
 			}
 		}
@@ -121,7 +125,7 @@ func (c *CLI) Run(ctx context.Context, p Project, o RunOpts) (int, error) {
 	if stderr == nil {
 		stderr = io.Discard
 	}
-	return c.exec(ctx, dir, args, stdout, stderr)
+	return c.execInput(ctx, dir, p.Env, args, nil, stdout, stderr)
 }
 
 func (c *CLI) Ps(ctx context.Context, p Project) ([]Container, error) {
@@ -175,7 +179,7 @@ func (c *CLI) compose(ctx context.Context, p Project, verb string, rest ...strin
 		return "", "", 0, err
 	}
 	var out, errOut bytes.Buffer
-	exit, err = c.exec(ctx, dir, args, &out, &errOut)
+	exit, err = c.execInput(ctx, dir, p.Env, args, nil, &out, &errOut)
 	return out.String(), errOut.String(), exit, err
 }
 
@@ -202,16 +206,16 @@ func composeArgs(p Project, verb string, rest ...string) (args []string, dir str
 }
 
 func (c *CLI) exec(ctx context.Context, dir string, args []string, stdout, stderr io.Writer) (int, error) {
-	return c.execInput(ctx, dir, args, nil, stdout, stderr)
+	return c.execInput(ctx, dir, nil, args, nil, stdout, stderr)
 }
 
-func (c *CLI) execInput(ctx context.Context, dir string, args []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+func (c *CLI) execInput(ctx context.Context, dir string, env, args []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	if c.verbose != nil {
-		fmt.Fprintln(c.verbose, shellLine(args))
+		fmt.Fprintln(c.verbose, envPrefix(env)+shellLine(args))
 	}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = dir
-	cmd.Env = c.environ
+	cmd.Env = append(slices.Clip(c.environ), env...)
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
@@ -235,6 +239,15 @@ func shellLine(args []string) string {
 		parts[i] = shellQuote(a)
 	}
 	return strings.Join(parts, " ")
+}
+
+func envPrefix(env []string) string {
+	var b strings.Builder
+	for _, kv := range env {
+		name, value, _ := strings.Cut(kv, "=")
+		b.WriteString(name + "=" + shellQuote(value) + " ")
+	}
+	return b.String()
 }
 
 func shellQuote(s string) string {

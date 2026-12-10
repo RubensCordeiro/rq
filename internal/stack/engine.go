@@ -25,6 +25,7 @@ type Project struct {
 	Name     string
 	Files    []string
 	Profiles []string
+	Env      []string
 }
 
 type UpOpts struct {
