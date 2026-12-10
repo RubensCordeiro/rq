@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+report=
+url=
+file=
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--help)
+		echo "usage: logsum [--report] [--url URL] [FILE]"
+		exit 0
+		;;
+	--report) report=yes ;;
+	--url)
+		url=$2
+		shift
+		;;
+	*) file=$1 ;;
+	esac
+	shift
+done
+
+count() {
+	awk '{ n[$2]++ } END { printf "ERROR %d\nINFO %d\nWARN %d\n", n["ERROR"], n["INFO"], n["WARN"] }'
+}
+
+if [ -n "$url" ]; then
+	if ! log=$(curl -sf --max-time 4 "$url"); then
+		echo "logsum: cannot reach $url" >&2
+		exit 3
+	fi
+	counts=$(count <<<"$log")
+elif [ -n "$file" ]; then
+	if [ ! -f "$file" ]; then
+		echo "logsum: no such file: $file" >&2
+		exit 2
+	fi
+	counts=$(count <"$file")
+else
+	counts=$(count)
+fi
+
+if [ -n "$report" ]; then
+	printf '# logsum report\n\n## Counts\n\n```\n%s\n```\n\n## Notes\n\nNothing to add.\n' "$counts" >REPORT.md
+else
+	echo "$counts"
+fi

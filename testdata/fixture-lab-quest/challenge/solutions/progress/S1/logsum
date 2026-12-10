@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+if [ "$1" = --help ]; then
+	echo "usage: logsum"
+	exit 0
+fi
+echo TODO >&2
+exit 1

@@ -63,5 +63,5 @@ fixture-lab-images: box-image
 
 .PHONY: check-docker
 check-docker: fixture-image fixture-lab-images fixture-lab-tester-image
-	@go test -tags e2e -count=1 ./e2e/... ./internal/stack/...
+	@go test -tags e2e -count=1 -timeout 20m ./e2e/... ./internal/stack/...
 	@echo "check-docker: ok"

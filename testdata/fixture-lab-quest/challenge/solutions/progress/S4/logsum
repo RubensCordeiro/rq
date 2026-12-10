@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+if [ "$1" = --help ]; then
+	echo "usage: logsum [--url URL] [FILE]"
+	exit 0
+fi
+
+count() {
+	awk '{ n[$2]++ } END { printf "ERROR %d\nINFO %d\nWARN %d\n", n["ERROR"], n["INFO"], n["WARN"] }'
+}
+
+if [ "$1" = --url ]; then
+	if ! log=$(curl -sf --max-time 4 "$2"); then
+		echo "logsum: cannot reach $2" >&2
+		exit 3
+	fi
+	count <<<"$log"
+elif [ -n "$1" ]; then
+	if [ ! -f "$1" ]; then
+		echo "logsum: no such file: $1" >&2
+		exit 2
+	fi
+	count <"$1"
+else
+	count
+fi
