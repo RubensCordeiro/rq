@@ -227,6 +227,9 @@ func TestVersionTellsEachProblemApart(t *testing.T) {
 		{"engine unreachable", func(t *testing.T) {
 			stacktest.FakeDocker(t, map[string]stacktest.Reply{"info": {Stderr: "ERROR: Cannot connect to the Docker daemon\n", Exit: 1}})
 		}, stack.EngineUnreachable, true},
+		{"engine unreachable but docker info exits 0", func(t *testing.T) {
+			stacktest.FakeDocker(t, map[string]stacktest.Reply{"info": {Stdout: "\n", Stderr: "Cannot connect to the Docker daemon at unix:///nonexistent. Is the docker daemon running?\n"}})
+		}, stack.EngineUnreachable, true},
 		{"compose missing", func(t *testing.T) {
 			stacktest.FakeDocker(t, map[string]stacktest.Reply{
 				"info":            good["info"],
@@ -269,7 +272,7 @@ func TestVersionTellsEachProblemApart(t *testing.T) {
 }
 
 func TestVerbosePrintsEachCommandLineBeforeItRuns(t *testing.T) {
-	stacktest.FakeDocker(t, nil)
+	stacktest.FakeDocker(t, map[string]stacktest.Reply{"info": {Stdout: "29.8.2\n"}})
 	var verbose bytes.Buffer
 	p := project(t)
 
