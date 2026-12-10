@@ -137,10 +137,10 @@ func (c *CLI) Version(ctx context.Context) (EngineInfo, error) {
 	if err != nil {
 		return EngineInfo{}, err
 	}
-	if exit != 0 {
+	info := EngineInfo{Docker: strings.TrimSpace(out.String())}
+	if exit != 0 || info.Docker == "" {
 		return EngineInfo{}, &Problem{Kind: EngineUnreachable, Detail: lastLine(errOut.String())}
 	}
-	info := EngineInfo{Docker: strings.TrimSpace(out.String())}
 
 	out.Reset()
 	errOut.Reset()
