@@ -142,7 +142,9 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	if file.Status == results.Error {
 		return report, nil
 	}
-	if _, err := enqueue(env.Repo, resultsPath, ri.nonce); err != nil {
+	if _, err := enqueue(env.Repo, resultsPath, ri.nonce); errors.Is(err, practice.ErrOutboxFull) {
+		report.Text += "\n" + msgOutboxFull
+	} else if err != nil {
 		return Report{}, err
 	}
 	if args.NoSubmit {

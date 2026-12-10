@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"io"
+	"math/rand/v2"
 	"net/url"
 	"os"
 	"time"
@@ -26,6 +27,8 @@ type Env struct {
 	Cwd       string
 	Now       func() time.Time
 	Pid       int
+	Sleep     func(ctx context.Context, d time.Duration) error
+	Jitter    func() float64
 	StdoutTTY bool
 	Build     Build
 
@@ -54,6 +57,26 @@ func (e Env) engine() stack.Engine {
 		verbose = e.Stderr
 	}
 	return stack.NewCLI(os.Environ(), verbose)
+}
+
+func (e Env) sleep(ctx context.Context, d time.Duration) error {
+	if e.Sleep != nil {
+		return e.Sleep(ctx, d)
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}
+
+func (e Env) jittered(d time.Duration) time.Duration {
+	j := rand.Float64
+	if e.Jitter != nil {
+		j = e.Jitter
+	}
+	return d + time.Duration(j()*float64(d/5))
 }
 
 func (e Env) Progress() io.Writer {

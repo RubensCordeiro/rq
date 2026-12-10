@@ -2,12 +2,16 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +29,8 @@ type resultsSite struct {
 	bodies  [][]byte
 	headers []http.Header
 	respond func(n int, body []byte) (int, string)
+
+	retryAfter string
 }
 
 func newResultsSite(t *testing.T) *resultsSite {
@@ -49,6 +55,9 @@ func newResultsSite(t *testing.T) *resultsSite {
 		respond := s.respond
 		s.mu.Unlock()
 		code, reply := respond(n, body)
+		if code != 200 && s.retryAfter != "" {
+			w.Header().Set("Retry-After", s.retryAfter)
+		}
 		w.WriteHeader(code)
 		_, _ = io.WriteString(w, reply)
 	}))
@@ -190,7 +199,7 @@ func TestWithTheSiteDownTheFileStaysAndSubmitExitsThree(t *testing.T) {
 
 	code := c.test()
 
-	if code != 0 || !strings.Contains(c.h.stdout.String(), "Saved in the outbox (site not reachable). Run rq submit when the site is back.") {
+	if code != 0 || !strings.Contains(c.h.stdout.String(), savedLine) {
 		t.Fatalf("exit %d:\n%s%s", code, c.h.stdout.String(), c.h.stderr.String())
 	}
 	if len(c.outbox()) != 1 {
@@ -218,7 +227,7 @@ func TestARevokedTokenKeepsTheFileAndSubmitExitsOne(t *testing.T) {
 	c.login()
 	c.site.respond = func(int, []byte) (int, string) { return 401, `{"error":"unauthorized"}` }
 
-	if code := c.test(); code != 0 || !strings.Contains(c.h.stdout.String(), "missing or revoked") {
+	if code := c.test(); code != 0 || !strings.Contains(c.h.stdout.String(), "the token was revoked") {
 		t.Fatalf("exit %d:\n%s", code, c.h.stdout.String())
 	}
 	if code := c.submit(); code != 1 || len(c.outbox()) != 1 {
@@ -226,18 +235,17 @@ func TestARevokedTokenKeepsTheFileAndSubmitExitsOne(t *testing.T) {
 	}
 }
 
-func TestA422KeepsTheFilePrintsTheReasonAndSubmitExitsTwo(t *testing.T) {
+func TestAnUnknownVersionTellsThePlayerToUpdateAndRqTestKeepsItsExitCode(t *testing.T) {
 	c := newOutboxCase(t)
 	c.site.respond = func(int, []byte) (int, string) {
-		return 422, `{"error":"unknown challenge version, update rq and your Quest kit"}`
+		return 422, `{"error":"update rq and your Quest kit"}`
 	}
 	c.login()
 
-	if code := c.test(); code != 0 || !strings.Contains(c.h.stdout.String(), "unknown challenge version, update rq and your Quest kit") {
-		t.Fatalf("exit %d:\n%s", code, c.h.stdout.String())
-	}
-	if code := c.submit(); code != 2 || len(c.outbox()) != 1 {
-		t.Fatalf("submit exit %d outbox %v", code, c.outbox())
+	code := c.test()
+
+	if code != 0 || !strings.Contains(c.h.stdout.String(), "Update rq and your Quest kit.\n") || len(c.outbox()) != 0 {
+		t.Fatalf("exit %d outbox %v:\n%s", code, c.outbox(), c.h.stdout.String())
 	}
 }
 
@@ -342,5 +350,320 @@ func TestAFileThatFailsValidationIsNotSentAndSubmitExitsTwo(t *testing.T) {
 
 	if code != 2 || c.site.count() != 0 || len(c.outbox()) != 1 {
 		t.Fatalf("exit %d requests %d:\n%s%s", code, c.site.count(), c.h.stdout.String(), c.h.stderr.String())
+	}
+}
+
+func (c outboxCase) queued() string {
+	c.h.t.Helper()
+	c.test("--no-submit")
+	files := c.outbox()
+	if len(files) != 1 {
+		c.h.t.Fatalf("outbox %v", files)
+	}
+	return files[0]
+}
+
+func answers(codes ...int) func(int, []byte) (int, string) {
+	return func(n int, _ []byte) (int, string) {
+		if n <= len(codes) {
+			return codes[n-1], ""
+		}
+		return 200, clearedReply
+	}
+}
+
+func TestA503Then200SendsTheFileWithinOneFlush(t *testing.T) {
+	c := newOutboxCase(t)
+	c.login()
+	c.queued()
+	c.site.respond = answers(503)
+
+	code := c.submit()
+
+	if code != 0 || c.site.count() != 2 || len(c.outbox()) != 0 || !strings.Contains(c.h.stdout.String(), "Quest cleared. 110 XP.") {
+		t.Fatalf("exit %d requests %d outbox %v:\n%s", code, c.site.count(), c.outbox(), c.h.stdout.String())
+	}
+}
+
+const savedLine = "Saved in the outbox. Run rq submit when the site is back.\n"
+
+func TestThree503sKeepTheFileAndSubmitExitsThree(t *testing.T) {
+	c := newOutboxCase(t)
+	c.login()
+	c.queued()
+	c.site.respond = answers(503, 503, 503)
+
+	code := c.submit()
+
+	if code != 3 || c.site.count() != 3 || len(c.outbox()) != 1 || c.h.stdout.String() != savedLine {
+		t.Fatalf("exit %d requests %d outbox %v:\n%s", code, c.site.count(), c.outbox(), c.h.stdout.String())
+	}
+	if !slices.Equal(c.h.waits, []time.Duration{time.Second, 3 * time.Second}) {
+		t.Fatalf("waits %v", c.h.waits)
+	}
+}
+
+type scriptedSite struct {
+	Server
+	sends  [][]byte
+	script []scriptedSend
+}
+
+type scriptedSend struct {
+	reply submitReply
+	err   error
+}
+
+func (s *scriptedSite) SubmitResult(_ context.Context, _ string, body []byte) (submitReply, error) {
+	s.sends = append(s.sends, body)
+	if n := len(s.sends); n <= len(s.script) {
+		return s.script[n-1].reply, s.script[n-1].err
+	}
+	return submitReply{Code: 200}, nil
+}
+
+func (c outboxCase) use(s *scriptedSite) {
+	c.h.env.API = func(*url.URL) Server { return s }
+}
+
+func TestARefusedConnectionIsRetriedWithJitteredWaits(t *testing.T) {
+	c := newOutboxCase(t)
+	c.login()
+	c.queued()
+	down := scriptedSend{err: errSiteUnreachable}
+	site := &scriptedSite{script: []scriptedSend{down, down, down}}
+	c.use(site)
+	c.h.env.Jitter = func() float64 { return 0.5 }
+
+	code := c.submit()
+
+	if code != 3 || len(site.sends) != 3 || len(c.outbox()) != 1 {
+		t.Fatalf("exit %d sends %d outbox %v", code, len(site.sends), c.outbox())
+	}
+	if !slices.Equal(c.h.waits, []time.Duration{1100 * time.Millisecond, 3300 * time.Millisecond}) {
+		t.Fatalf("waits %v", c.h.waits)
+	}
+}
+
+func TestA429WithRetryAfterWaitsThatLong(t *testing.T) {
+	c := newOutboxCase(t)
+	c.login()
+	c.queued()
+	c.site.respond = answers(429)
+	c.site.retryAfter = "2"
+
+	code := c.submit()
+
+	if code != 0 || c.site.count() != 2 || !slices.Equal(c.h.waits, []time.Duration{2 * time.Second}) {
+		t.Fatalf("exit %d requests %d waits %v:\n%s", code, c.site.count(), c.h.waits, c.h.stdout.String())
+	}
+}
+
+func TestA500WaitsAsRetryAfterSaysButNeverOver30Seconds(t *testing.T) {
+	c := newOutboxCase(t)
+	c.login()
+	c.queued()
+	c.site.respond = answers(500, 500, 500)
+	c.site.retryAfter = "3600"
+
+	code := c.submit()
+
+	if code != 3 || len(c.outbox()) != 1 || !slices.Equal(c.h.waits, []time.Duration{30 * time.Second, 30 * time.Second}) {
+		t.Fatalf("exit %d outbox %v waits %v", code, c.outbox(), c.h.waits)
+	}
+}
+
+func (c outboxCase) rejected(name string) string {
+	return filepath.Join(c.repo, ".rq", "outbox", "rejected", name)
+}
+
+func readString(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestA422MovesTheFileWritesTheReasonAndStillSendsTheNextOne(t *testing.T) {
+	c := newOutboxCase(t)
+	c.login()
+	base := c.h.env.Now()
+	first := c.queued()
+	c.h.env.Now = func() time.Time { return base.Add(time.Hour) }
+	c.test("--no-submit")
+	want := readString(t, first)
+	nonce := strings.TrimSuffix(filepath.Base(first), ".json")
+	c.site.respond = func(n int, _ []byte) (int, string) {
+		if n == 1 {
+			return 422, `{"error":"This Challenge was retired"}`
+		}
+		return 200, clearedReply
+	}
+
+	code := c.submit()
+
+	out := c.h.stdout.String()
+	if code != 2 || c.site.count() != 2 || len(c.outbox()) != 0 || len(c.h.waits) != 0 {
+		t.Fatalf("exit %d requests %d outbox %v waits %v:\n%s", code, c.site.count(), c.outbox(), c.h.waits, out)
+	}
+	if !strings.Contains(out, "This Challenge was retired") || !strings.Contains(out, "Quest cleared. 110 XP.") {
+		t.Fatalf("stdout:\n%s", out)
+	}
+	if got := readString(t, c.rejected(nonce+".json")); got != want {
+		t.Fatal("the rejected copy changed")
+	}
+	if got := readString(t, c.rejected(nonce+".reason.txt")); got != "This Challenge was retired" {
+		t.Fatalf("reason %q", got)
+	}
+}
+
+func TestALongReasonFromAnyOther4xxIsCutTo2KB(t *testing.T) {
+	c := newOutboxCase(t)
+	c.login()
+	nonce := strings.TrimSuffix(filepath.Base(c.queued()), ".json")
+	c.site.respond = func(int, []byte) (int, string) {
+		return 413, `{"error":"` + strings.Repeat("x", 5000) + `"}`
+	}
+
+	code := c.submit()
+
+	if code != 2 || c.site.count() != 1 || len(c.outbox()) != 0 {
+		t.Fatalf("exit %d requests %d outbox %v", code, c.site.count(), c.outbox())
+	}
+	if got := readString(t, c.rejected(nonce+".reason.txt")); got != strings.Repeat("x", 2048) {
+		t.Fatalf("reason is %d bytes", len(got))
+	}
+}
+
+func (c outboxCase) refused() string {
+	c.h.t.Helper()
+	nonce := strings.TrimSuffix(filepath.Base(c.queued()), ".json")
+	c.site.respond = func(int, []byte) (int, string) { return 422, `{"error":"no"}` }
+	if code := c.submit(); code != 2 {
+		c.h.t.Fatalf("exit %d:\n%s", code, c.h.stdout.String())
+	}
+	c.site.respond = func(int, []byte) (int, string) { return 200, clearedReply }
+	return nonce
+}
+
+func TestAFlushDoesNotTouchTheRejectedFolder(t *testing.T) {
+	c := newOutboxCase(t)
+	c.login()
+	nonce := c.refused()
+
+	code := c.submit()
+
+	if code != 0 || c.site.count() != 1 || c.h.stdout.String() != "Nothing to send.\n" {
+		t.Fatalf("exit %d requests %d:\n%s", code, c.site.count(), c.h.stdout.String())
+	}
+	c.test()
+	if c.site.count() != 2 {
+		t.Fatalf("requests %d", c.site.count())
+	}
+	readString(t, c.rejected(nonce+".json"))
+	readString(t, c.rejected(nonce+".reason.txt"))
+}
+
+func TestSubmitWithANonceSendsARejectedFileAgainAndRemovesItOnSuccess(t *testing.T) {
+	c := newOutboxCase(t)
+	c.login()
+	nonce := c.refused()
+	if err := os.RemoveAll(filepath.Join(c.repo, ".rq", "run")); err != nil {
+		t.Fatal(err)
+	}
+
+	code := c.submit(nonce)
+
+	if code != 0 || c.site.count() != 2 || !bytes.Equal(c.site.bodies[0], c.site.bodies[1]) {
+		t.Fatalf("exit %d requests %d:\n%s%s", code, c.site.count(), c.h.stdout.String(), c.h.stderr.String())
+	}
+	left, _ := os.ReadDir(c.rejected(""))
+	if len(left) != 0 || len(c.outbox()) != 0 {
+		t.Fatalf("rejected %v outbox %v", left, c.outbox())
+	}
+}
+
+func TestA401StopsKeepsTheFilesAndSubmitExitsOne(t *testing.T) {
+	c := newOutboxCase(t)
+	c.login()
+	c.test("--no-submit")
+	c.test("--no-submit")
+	c.site.respond = func(int, []byte) (int, string) { return 401, `{"error":"unauthorized"}` }
+
+	code := c.submit()
+
+	if code != 1 || c.site.count() != 1 || len(c.outbox()) != 2 || len(c.h.waits) != 0 {
+		t.Fatalf("exit %d requests %d outbox %v waits %v", code, c.site.count(), c.outbox(), c.h.waits)
+	}
+	if got := c.h.stdout.String(); got != "Not logged in or the token was revoked. Run rq login.\n" {
+		t.Fatalf("stdout %q", got)
+	}
+}
+
+func TestThe51stRunIsNotQueuedAndRqTestWarns(t *testing.T) {
+	c := newOutboxCase(t)
+	run := readString(t, c.queued())
+	for i := range 49 {
+		path := filepath.Join(c.repo, ".rq", "outbox", fmt.Sprintf("%032x.json", i))
+		if err := os.WriteFile(path, []byte(run), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	code := c.test("--no-submit")
+
+	if code != 0 || !strings.Contains(c.h.stdout.String(), "The outbox is full (50 files). Run rq submit.") {
+		t.Fatalf("exit %d:\n%s%s", code, c.h.stdout.String(), c.h.stderr.String())
+	}
+	if len(c.outbox()) != 50 || len(c.runFiles()) != 2 {
+		t.Fatalf("outbox %d runs %d", len(c.outbox()), len(c.runFiles()))
+	}
+}
+
+func TestALateSendHasTheSameBytes(t *testing.T) {
+	c := newOutboxCase(t)
+	c.login()
+	c.queued()
+	original := readString(t, c.runFiles()[0])
+	base := c.h.env.Now()
+	c.h.env.Now = func() time.Time { return base.Add(48 * time.Hour) }
+	c.site.respond = answers(503, 503)
+
+	if code := c.submit(); code != 0 || c.site.count() != 3 {
+		t.Fatalf("exit %d requests %d", code, c.site.count())
+	}
+
+	for _, body := range c.site.bodies {
+		if string(body) != original {
+			t.Fatal("the bytes changed")
+		}
+	}
+}
+
+func TestSubmittingAnUnqueuedRunWhileTheOutboxIsFullSaysSo(t *testing.T) {
+	c := newOutboxCase(t)
+	c.login()
+	run := readString(t, c.queued())
+	for i := range 49 {
+		path := filepath.Join(c.repo, ".rq", "outbox", fmt.Sprintf("%032x.json", i))
+		if err := os.WriteFile(path, []byte(run), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.test("--no-submit")
+	var unqueued string
+	for _, p := range c.runFiles() {
+		nonce := filepath.Base(filepath.Dir(p))
+		if _, err := os.Stat(filepath.Join(c.repo, ".rq", "outbox", nonce+".json")); err != nil {
+			unqueued = nonce
+		}
+	}
+
+	code := c.submit(unqueued)
+
+	if code != 1 || c.site.count() != 0 || !strings.Contains(c.h.stderr.String(), "The outbox is full (50 files). Run rq submit.") {
+		t.Fatalf("exit %d requests %d:\n%s", code, c.site.count(), c.h.stderr.String())
 	}
 }

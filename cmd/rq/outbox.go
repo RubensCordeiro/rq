@@ -17,10 +17,12 @@ import (
 	"github.com/RubensCordeiro/rq/rqkit/results"
 )
 
+var msgOutboxFull = fmt.Sprintf("The outbox is full (%d files). Run rq submit.", practice.OutboxLimit)
+
 const (
 	msgNotLoggedIn = "Not logged in. Run rq login, then rq submit."
-	msgOffline     = "Saved in the outbox (site not reachable). Run rq submit when the site is back."
-	msgRevoked     = "The token is missing or revoked. Run rq login, then rq submit."
+	msgOffline     = "Saved in the outbox. Run rq submit when the site is back."
+	msgRevoked     = "Not logged in or the token was revoked. Run rq login."
 )
 
 var nonceArg = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
@@ -126,7 +128,7 @@ func flush(ctx context.Context, env Env, paths []string) (flushResult, error) {
 			out = out.reject(exitFault, fmt.Sprintf("Not sent: %s fails its own check: %v", name, errors.Join(errs...)))
 			continue
 		}
-		reply, err := api.SubmitResult(ctx, token, rf.bytes)
+		reply, err := send(ctx, env, api, token, rf.bytes)
 		switch {
 		case errors.Is(err, errSiteUnreachable):
 			return stop(out, len(files)-i, exitOffline, msgOffline), nil
@@ -138,17 +140,61 @@ func flush(ctx context.Context, env Env, paths []string) (flushResult, error) {
 			if err := os.Remove(rf.path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return out, fault(err)
 			}
+			if err := env.Repo.DropRejected(strings.TrimSuffix(name, ".json")); err != nil {
+				return out, fault(err)
+			}
 			out.sent++
 			out.lines = append(out.lines, sentLine(reply.Answer))
 		case reply.Code == http.StatusUnauthorized:
 			return stop(out, len(files)-i, exitPlayer, msgRevoked), nil
 		case reply.Code == http.StatusTooManyRequests || reply.Code >= 500:
 			return stop(out, len(files)-i, exitOffline, msgOffline), nil
+		case reply.Code >= 400 && reply.Code < 500:
+			reason := truncate(reply.Reason, maxReasonBytes)
+			if err := env.Repo.Reject(strings.TrimSuffix(name, ".json"), reason); err != nil {
+				return out, fault(err)
+			}
+			out = out.reject(exitFault, fmt.Sprintf("The site did not accept %s: %s", name, shownReason(reason)))
 		default:
 			out = out.reject(exitFault, fmt.Sprintf("The site did not accept %s: %s", name, reply.Reason))
 		}
 	}
 	return out, nil
+}
+
+const (
+	maxRetryAfter  = 30 * time.Second
+	maxReasonBytes = 2048
+)
+
+var retryWaits = []time.Duration{time.Second, 3 * time.Second}
+
+func send(ctx context.Context, env Env, api Server, token string, body []byte) (submitReply, error) {
+	for attempt := 0; ; attempt++ {
+		reply, err := api.SubmitResult(ctx, token, body)
+		if attempt == len(retryWaits) || !worthRetrying(reply, err) {
+			return reply, err
+		}
+		wait := env.jittered(retryWaits[attempt])
+		if reply.RetryAfter > 0 && (reply.Code == http.StatusTooManyRequests || reply.Code == http.StatusInternalServerError) {
+			wait = min(reply.RetryAfter, maxRetryAfter)
+		}
+		if err := env.sleep(ctx, wait); err != nil {
+			return submitReply{}, err
+		}
+	}
+}
+
+func worthRetrying(reply submitReply, err error) bool {
+	if err != nil {
+		return errors.Is(err, errSiteUnreachable)
+	}
+	switch reply.Code {
+	case http.StatusTooManyRequests, http.StatusInternalServerError,
+		http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
 }
 
 func (r flushResult) reject(code int, line string) flushResult {
@@ -163,6 +209,20 @@ func stop(out flushResult, left, code int, line string) flushResult {
 	out.kept += left
 	out.exit = code
 	return out
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return strings.ToValidUTF8(s[:n], "")
+}
+
+func shownReason(reason string) string {
+	if strings.Contains(reason, "update rq and your Quest kit") {
+		return "Update rq and your Quest kit."
+	}
+	return reason
 }
 
 func sentLine(a submitAnswer) string {
@@ -198,6 +258,9 @@ func runSubmit(ctx context.Context, env Env, args Args) (Report, error) {
 			return Report{}, &ExitError{Code: exitFault, Msg: fmt.Sprintf("%s is an error run, so it is not sent", src)}
 		}
 		dest, err := enqueue(env.Repo, src, "")
+		if errors.Is(err, practice.ErrOutboxFull) {
+			return Report{}, playerError("%s", msgOutboxFull)
+		}
 		if err != nil {
 			return Report{}, err
 		}
@@ -217,6 +280,7 @@ func submitSource(env Env, arg string) (string, error) {
 	if nonceArg.MatchString(arg) {
 		for _, p := range []string{
 			env.Repo.OutboxFile(arg),
+			env.Repo.RejectedFile(arg),
 			env.Repo.RunResults(arg),
 		} {
 			if _, err := os.Stat(p); err == nil {
