@@ -80,6 +80,9 @@ func failReq(id, msg, tip string, detail ...string) results.PartRequirement {
 func testerReturns(t *testing.T, eng *stacktest.Fake, part *results.Part, exit int) {
 	t.Helper()
 	eng.RunFunc = func(o stack.RunOpts) (int, error) {
+		if len(o.Args) > 0 {
+			return 0, nil
+		}
 		if part != nil {
 			if err := results.WritePart(hostPath(t, o, o.Env["RQ_OUT"]), *part); err != nil {
 				t.Fatal(err)
@@ -92,7 +95,7 @@ func testerReturns(t *testing.T, eng *stacktest.Fake, part *results.Part, exit i
 func runCalls(f *stacktest.Fake) []stacktest.Call {
 	var out []stacktest.Call
 	for _, c := range f.Calls() {
-		if c.Method == "Run" {
+		if c.Method == "Run" && len(c.Run.Args) == 0 {
 			out = append(out, c)
 		}
 	}
@@ -165,6 +168,9 @@ func TestAnExitCodeThatDisagreesWithThePartIsAnError(t *testing.T) {
 func TestAnUnreadablePartIsAnError(t *testing.T) {
 	h, _, eng := testQuest(t)
 	eng.RunFunc = func(o stack.RunOpts) (int, error) {
+		if len(o.Args) > 0 {
+			return 0, nil
+		}
 		dir := hostPath(t, o, o.Env["RQ_OUT"])
 		return 0, os.WriteFile(filepath.Join(dir, "part.json"), []byte("{nope"), 0o644)
 	}
@@ -179,6 +185,9 @@ func TestAnUnreadablePartIsAnError(t *testing.T) {
 func TestAMissingTesterImageExitsTwoWithTheMakeHint(t *testing.T) {
 	h, _, eng := testQuest(t)
 	eng.RunFunc = func(o stack.RunOpts) (int, error) {
+		if len(o.Args) > 0 {
+			return 1, nil
+		}
 		_, _ = o.Stderr.Write([]byte("Error response from daemon: No such image: rq-fixture-hello-counter-tester:local\n"))
 		return 1, nil
 	}
@@ -249,7 +258,7 @@ func TestTheAppRestartsColdBeforeTheStage(t *testing.T) {
 			order = append(order, "run")
 		}
 	}
-	want := []string{"stop app", "up app app", "run"}
+	want := []string{"run", "stop app", "up app app", "run"}
 	if !slices.Equal(order, want) {
 		t.Fatalf("order %v, want %v", order, want)
 	}
@@ -328,6 +337,9 @@ type stageRun struct {
 func testerByStage(t *testing.T, eng *stacktest.Fake, runs map[string]stageRun) {
 	t.Helper()
 	eng.RunFunc = func(o stack.RunOpts) (int, error) {
+		if len(o.Args) > 0 {
+			return 0, nil
+		}
 		r, ok := runs[o.Env["RQ_STAGES"]]
 		if !ok || r.part == nil {
 			return 2, nil
@@ -389,7 +401,7 @@ func TestAFailedFirstStageStopsTheRunAndGivesFail(t *testing.T) {
 
 	code := h.run("test", "--all")
 
-	if code != 1 || len(runCalls(eng))-len(describeCalls(eng)) != 1 || !strings.Contains(h.stdout.String(), "fail: 0 of 2 Stages") {
+	if code != 1 || len(runCalls(eng)) != 1 || !strings.Contains(h.stdout.String(), "fail: 0 of 2 Stages") {
 		t.Fatalf("exit %d runs %d:\n%s%s", code, len(runCalls(eng)), h.stdout.String(), h.stderr.String())
 	}
 	f, err := results.Read(filepath.Join(newestRun(t, repo), "results.json"))

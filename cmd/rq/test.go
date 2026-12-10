@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -140,6 +139,7 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		seed:    id[32:],
 		started: env.Now(),
 		budget:  man.RunBudget(),
+		speed:   1,
 	}
 	if ri.dir, err = env.Repo.NewRunDir(ri.nonce); err != nil {
 		return Report{}, err
@@ -158,6 +158,26 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		if err := eng.Up(ctx, q.profiles(), stack.UpOpts{WaitTimeout: q.waitTime}); err != nil {
 			return Report{}, err
 		}
+	}
+
+	described, describeErr := describeTester(ctx, eng, q)
+	if describeErr != nil {
+		if ctx.Err() != nil {
+			return Report{}, describeErr
+		}
+		fmt.Fprintf(env.Stderr, "Warning: cannot read the Tester's Requirements, so time limits are not adjusted to this machine: %v\n", describeErr)
+	}
+	selected := stages
+	if args.All {
+		selected = slices.Concat(stages, man.AntiCheat, extensionIDs(man))
+	}
+	if described.hasTiming(selected) {
+		factor, err := calibrate(ctx, env, eng, q, ri)
+		if err != nil {
+			return Report{}, err
+		}
+		ri.speed = factor
+		fmt.Fprintf(env.Progress(), "Machine speed factor: %.1f\n", factor)
 	}
 
 	var outcomes []stageOutcome
@@ -215,13 +235,12 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		}
 		parts = append(parts, p)
 	}
-	var described []results.Stage
+	var skipped []results.Stage
 	if last := outcomes[len(outcomes)-1]; len(outcomes) < len(stages) && last.stage().Status == results.Fail {
-		if described, err = describeStages(ctx, eng, q); err != nil {
-			if ctx.Err() != nil {
-				return Report{}, err
-			}
+		if describeErr != nil {
 			fmt.Fprintln(env.Progress(), "Could not list the Stages that did not run.")
+		} else {
+			skipped = described.gateStages()
 		}
 	}
 	hashes, err := q.quest.Hashes()
@@ -234,11 +253,12 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		RepoTreeHash: hashes.Tree,
 		StartedAt:    ri.started.UTC().Format(time.RFC3339),
 		Gate:         slices.Concat(gate, man.AntiCheat),
-		Describe:     described,
+		Describe:     skipped,
 	})
 	if err != nil {
 		return Report{}, fault(fmt.Errorf("cannot join the parts: %w", err))
 	}
+	file.Meta.MachineSpeedFactor = ri.speed
 	if err := writeErrorLog(ri.dir, outcomes); err != nil {
 		return Report{}, err
 	}
@@ -322,12 +342,13 @@ func runStage(ctx context.Context, env Env, eng stack.Engine, q questStack, stag
 	fmt.Fprintf(env.Progress(), "Running Stage %s...\n", stage)
 	var stderr bytes.Buffer
 	testerEnv := map[string]string{
-		"RQ_STAGES":    stage,
-		"RQ_SEED":      ri.seed,
-		"RQ_NONCE":     ri.nonce,
-		"RQ_OUT":       "/out/" + stage,
-		"RQ_BUDGET_MS": strconv.FormatInt(ri.budget.Milliseconds(), 10),
-		"RQ_REPO":      "/repo",
+		"RQ_STAGES":       stage,
+		"RQ_SEED":         ri.seed,
+		"RQ_NONCE":        ri.nonce,
+		"RQ_OUT":          "/out/" + stage,
+		"RQ_BUDGET_MS":    strconv.FormatInt(ri.budget.Milliseconds(), 10),
+		"RQ_SPEED_FACTOR": speedValue(ri.speed),
+		"RQ_REPO":         "/repo",
 	}
 	maps.Copy(testerEnv, setup.env)
 	hardStop := ri.man.StageBudget() + hardStopGrace
@@ -382,26 +403,6 @@ func restartApp(ctx context.Context, env Env, eng stack.Engine, q questStack, st
 	}, nil
 }
 
-func describeStages(ctx context.Context, eng stack.Engine, q questStack) ([]results.Stage, error) {
-	ctx, cancel := context.WithTimeout(ctx, hardStopGrace)
-	defer cancel()
-	var stdout bytes.Buffer
-	exit, err := eng.Run(ctx, q.profiles("test"), stack.RunOpts{Service: "test", Args: []string{"describe"}, Stdout: &stdout})
-	if err != nil {
-		return nil, err
-	}
-	if exit != 0 {
-		return nil, fmt.Errorf("describe exited %d", exit)
-	}
-	var d struct {
-		Stages []results.Stage `json:"stages"`
-	}
-	if err := json.Unmarshal(stdout.Bytes(), &d); err != nil {
-		return nil, err
-	}
-	return d.Stages, nil
-}
-
 type outcomeKind int
 
 const (
@@ -419,6 +420,7 @@ type runInfo struct {
 	dir     string
 	started time.Time
 	budget  time.Duration
+	speed   float64
 }
 
 type stageOutcome struct {
@@ -627,10 +629,11 @@ func testReport(outcomes []stageOutcome, file results.File, status results.Statu
 		exit = exitFault
 	}
 	fields := map[string]any{
-		"status":    string(status),
-		"integrity": file.Integrity,
-		"run_dir":   ri.dir,
-		"nonce":     ri.nonce,
+		"status":               string(status),
+		"integrity":            file.Integrity,
+		"run_dir":              ri.dir,
+		"nonce":                ri.nonce,
+		"machine_speed_factor": ri.speed,
 	}
 	if antiCheat != nil {
 		fields["anti_cheat"] = antiCheat
@@ -767,6 +770,14 @@ func pickStage(m manifest.Manifest, arg string) (string, error) {
 		fmt.Fprintf(&b, "\n  %s  %s", s.ID, s.Title)
 	}
 	return "", playerError("%s", b.String())
+}
+
+func extensionIDs(m manifest.Manifest) []string {
+	var ids []string
+	for _, x := range m.Extensions {
+		ids = append(ids, x.ID)
+	}
+	return ids
 }
 
 func pickExtension(m manifest.Manifest, arg string) (string, error) {

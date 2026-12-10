@@ -94,7 +94,7 @@ func (f *Fake) RemoveProject(_ context.Context, name string) error {
 
 func (f *Fake) Run(ctx context.Context, p stack.Project, o stack.RunOpts) (int, error) {
 	f.record(Call{Method: "Run", Project: p, Run: o})
-	if f.RunHangs {
+	if f.RunHangs && len(o.Args) == 0 {
 		<-ctx.Done()
 		return 0, ctx.Err()
 	}

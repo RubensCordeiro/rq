@@ -179,7 +179,7 @@ func TestTheLabIsResetBeforeEveryStageButNotRecreatedRightAfterUp(t *testing.T) 
 			t.Fatalf("exit %d:\n%s%s", code, h.stdout.String(), h.stderr.String())
 		}
 
-		if got, want := labSteps(eng), []string{"recreate", "disconnect", "Run S2"}; !slices.Equal(got, want) {
+		if got, want := labSteps(eng), []string{"Run describe", "recreate", "disconnect", "Run S2"}; !slices.Equal(got, want) {
 			t.Errorf("steps %q, want %q", got, want)
 		}
 	})
@@ -193,7 +193,7 @@ func TestTheLabIsResetBeforeEveryStageButNotRecreatedRightAfterUp(t *testing.T) 
 			t.Fatalf("exit %d:\n%s%s", code, h.stdout.String(), h.stderr.String())
 		}
 
-		want := []string{"up", "disconnect", "Run S1", "recreate", "disconnect", "Run S2"}
+		want := []string{"up", "Run describe", "disconnect", "Run S1", "recreate", "disconnect", "Run S2"}
 		if got := labSteps(eng); !slices.Equal(got, want) {
 			t.Errorf("steps %q, want %q", got, want)
 		}
@@ -291,7 +291,7 @@ func TestALabWithAStoppedMachineIsBroughtUpAndThenResetBeforeTheFirstStage(t *te
 		t.Fatalf("exit %d:\n%s%s", code, h.stdout.String(), h.stderr.String())
 	}
 
-	if got, want := labSteps(eng), []string{"up", "recreate", "disconnect", "Run S1"}; !slices.Equal(got, want) {
+	if got, want := labSteps(eng), []string{"up", "Run describe", "recreate", "disconnect", "Run S1"}; !slices.Equal(got, want) {
 		t.Errorf("steps %q, want %q", got, want)
 	}
 }
@@ -299,6 +299,9 @@ func TestALabWithAStoppedMachineIsBroughtUpAndThenResetBeforeTheFirstStage(t *te
 func TestAMissingLabTesterImageNamesTheLabMakeTarget(t *testing.T) {
 	h, _, eng := labTestQuest(t)
 	eng.RunFunc = func(o stack.RunOpts) (int, error) {
+		if len(o.Args) > 0 {
+			return 1, nil
+		}
 		_, _ = o.Stderr.Write([]byte("Error response from daemon: No such image: rq-fixture-lab-tester:local\n"))
 		return 1, nil
 	}

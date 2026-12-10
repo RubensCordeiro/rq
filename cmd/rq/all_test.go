@@ -93,8 +93,8 @@ func TestAFailedStage2SkipsTheLaterStagesTheAntiCheatCheckAndTheExtensions(t *te
 
 	mustRun(t, h, 1, "test", "--all", "--no-submit")
 
-	if got := stagesRun(eng); !slices.Equal(got, []string{"S1", "S2", ""}) {
-		t.Fatalf("stages run %v, want S1, S2 and describe", got)
+	if got := stagesRun(eng); !slices.Equal(got, []string{"S1", "S2"}) {
+		t.Fatalf("stages run %v", got)
 	}
 	want := "S3 not run: an earlier Stage failed\nfail: 1 of 3 Stages in 0 s\n"
 	if out := h.stdout.String(); !strings.HasSuffix(out, want+debriefsLater) {
@@ -167,7 +167,7 @@ func TestTheLabIsResetBeforeTheAntiCheatCheckAndBeforeEachExtension(t *testing.T
 
 	mustRun(t, h, 0, "test", "--all", "--no-submit")
 
-	var want []string
+	want := []string{"Run describe"}
 	for _, id := range []string{"S1", "S2", "AC", "X1", "X2"} {
 		want = append(want, "recreate", "disconnect", "Run "+id)
 	}
