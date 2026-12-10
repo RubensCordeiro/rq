@@ -5,12 +5,14 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -116,6 +118,15 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		}
 		parts = append(parts, errorPart(parts, ri, o.id))
 	}
+	var described []results.Stage
+	if last := outcomes[len(outcomes)-1]; len(outcomes) < len(stages) && last.stage().Status == results.Fail {
+		if described, err = describeStages(ctx, eng, q); err != nil {
+			if ctx.Err() != nil {
+				return Report{}, err
+			}
+			fmt.Fprintln(env.Progress(), "Could not list the Stages that did not run.")
+		}
+	}
 	hashes, err := q.quest.Hashes()
 	if err != nil {
 		return Report{}, err
@@ -126,6 +137,7 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		RepoTreeHash: hashes.Tree,
 		StartedAt:    ri.started.UTC().Format(time.RFC3339),
 		Gate:         gate,
+		Describe:     described,
 	})
 	if err != nil {
 		return Report{}, fault(fmt.Errorf("cannot join the parts: %w", err))
@@ -215,6 +227,26 @@ func runStage(ctx context.Context, env Env, eng stack.Engine, q questStack, stag
 	o := judge(stage, stageDir, exit, timedOut, hardStop, stderr.String())
 	o.id = stage
 	return o, nil
+}
+
+func describeStages(ctx context.Context, eng stack.Engine, q questStack) ([]results.Stage, error) {
+	ctx, cancel := context.WithTimeout(ctx, hardStopGrace)
+	defer cancel()
+	var stdout bytes.Buffer
+	exit, err := eng.Run(ctx, q.profiles("test"), stack.RunOpts{Service: "test", Args: []string{"describe"}, Stdout: &stdout})
+	if err != nil {
+		return nil, err
+	}
+	if exit != 0 {
+		return nil, fmt.Errorf("describe exited %d", exit)
+	}
+	var d struct {
+		Stages []results.Stage `json:"stages"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &d); err != nil {
+		return nil, err
+	}
+	return d.Stages, nil
 }
 
 type outcomeKind int
@@ -369,6 +401,12 @@ func testReport(outcomes []stageOutcome, file results.File, ri runInfo, elapsed 
 		}
 		stages = append(stages, o.render(&b))
 	}
+	for _, s := range file.Stages {
+		if s.Status == results.NotRun && !slices.ContainsFunc(outcomes, func(o stageOutcome) bool { return o.id == s.ID }) {
+			fmt.Fprintf(&b, "%s not run: an earlier Stage failed\n", s.ID)
+			stages = append(stages, notRunJSON(s))
+		}
+	}
 	fmt.Fprintf(&b, "%s: %d of %d Stages in %d s", file.Status, passed, len(ri.gate), int(elapsed.Round(time.Second)/time.Second))
 	exit := exitOK
 	switch file.Status {
@@ -384,6 +422,14 @@ func testReport(outcomes []stageOutcome, file results.File, ri runInfo, elapsed 
 		"nonce":     ri.nonce,
 		"stages":    stages,
 	}}
+}
+
+func notRunJSON(s results.Stage) stageJSON {
+	out := stageJSON{ID: s.ID, Status: string(s.Status), Requirements: []requirementJSON{}}
+	for _, r := range s.Requirements {
+		out.Requirements = append(out.Requirements, requirementJSON{ID: r.ID, Status: string(r.Status), Code: r.Code, Message: r.Message})
+	}
+	return out
 }
 
 func (o stageOutcome) render(b *strings.Builder) stageJSON {
