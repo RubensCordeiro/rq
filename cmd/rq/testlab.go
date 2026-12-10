@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/internal/stack"
@@ -11,10 +12,40 @@ import (
 type labRun struct {
 	stack  stack.Stack
 	justUp bool
+	oom    []oomJSON
+}
+
+type oomJSON struct {
+	Service string `json:"service"`
+	Limit   string `json:"limit"`
+}
+
+// A memory check that cannot be made says nothing: it must never change how a run ends.
+func (l *labRun) reportOOM(ctx context.Context, env Env, eng stack.Engine, q questStack) {
+	containers, err := eng.Ps(ctx, q.profiles())
+	if err != nil {
+		return
+	}
+	for _, m := range q.machines {
+		if slices.ContainsFunc(l.oom, func(o oomJSON) bool { return o.Service == m.Name }) {
+			continue
+		}
+		for _, c := range containers {
+			if c.Service != m.Name {
+				continue
+			}
+			if info, err := eng.Inspect(ctx, c.Name); err == nil && info.OOMKilled {
+				fmt.Fprintf(env.Progress(), "%s ran out of memory (limit %s). Your program used more than it may.\n", m.Name, m.Mem)
+				l.oom = append(l.oom, oomJSON{Service: m.Name, Limit: m.Mem})
+			}
+		}
+	}
 }
 
 func startLab(ctx context.Context, env Env, eng stack.Engine, q questStack) (*labRun, error) {
 	l := &labRun{stack: newStack(env, eng, q)}
+	// The reset recreates the machines, which forgets a kill from the Player's own shell.
+	l.reportOOM(ctx, env, eng, q)
 	ready, none, err := l.stack.Running(ctx, q.profiles())
 	if err != nil || ready {
 		return l, err

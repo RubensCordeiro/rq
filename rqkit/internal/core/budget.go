@@ -9,26 +9,14 @@ import (
 )
 
 func stageBudget(m Manifest, s Stage) time.Duration {
-	def := 60 * time.Second
-	if m.Kind == "boss" {
-		def = 90 * time.Second
-	}
-	return cmp.Or(s.Budget, time.Duration(m.Budgets.StageS)*time.Second, def)
-}
-
-func runBudget(m Manifest) time.Duration {
-	def := 120 * time.Second
-	if m.Kind == "boss" {
-		def = 300 * time.Second
-	}
-	return cmp.Or(time.Duration(m.Budgets.RunS)*time.Second, def)
+	return cmp.Or(s.Budget, m.StageBudget())
 }
 
 func runBudgetLeft(m Manifest, env map[string]string) time.Duration {
 	if ms, err := strconv.ParseInt(env["RQ_BUDGET_MS"], 10, 64); err == nil {
 		return time.Duration(ms) * time.Millisecond
 	}
-	return runBudget(m)
+	return m.RunBudget()
 }
 
 func notRun(cfg Config, r Requirement) results.PartRequirement {

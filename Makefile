@@ -46,7 +46,7 @@ fixture-image:
 .PHONY: fixture-lab-tester-image
 fixture-lab-tester-image:
 	@mkdir -p $(LAB_BUILD)
-	@CGO_ENABLED=0 GOOS=linux GOARCH=$$(go env GOARCH) go build -trimpath -o $(LAB_BUILD)/tester ./$(LAB_TESTER)
+	@CGO_ENABLED=0 GOOS=linux GOARCH=$$(go env GOARCH) go build -trimpath $(if $(HANG),-tags hang) -o $(LAB_BUILD)/tester ./$(LAB_TESTER)
 	@cp $(LAB_TESTER)/Dockerfile $(LAB_BUILD)/Dockerfile
 	@docker build -q -t $(LAB_IMAGE) $(LAB_BUILD) >/dev/null
 	@echo "built $(LAB_IMAGE)"

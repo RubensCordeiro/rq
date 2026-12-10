@@ -59,7 +59,8 @@
             "enum": [
               "rq.start.not_healthy",
               "rq.start.oom",
-              "rq.integrity.image_modified"
+              "rq.integrity.image_modified",
+              "rq.error.stage_killed"
             ]
           }
         },

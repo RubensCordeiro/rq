@@ -1,9 +1,11 @@
 package manifest
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -76,6 +78,22 @@ type Extension struct {
 type Budgets struct {
 	StageS int `yaml:"stage_s"`
 	RunS   int `yaml:"run_s"`
+}
+
+func (m Manifest) StageBudget() time.Duration {
+	def := 60 * time.Second
+	if m.Kind == "boss" {
+		def = 90 * time.Second
+	}
+	return cmp.Or(time.Duration(m.Budgets.StageS)*time.Second, def)
+}
+
+func (m Manifest) RunBudget() time.Duration {
+	def := 120 * time.Second
+	if m.Kind == "boss" {
+		def = 300 * time.Second
+	}
+	return cmp.Or(time.Duration(m.Budgets.RunS)*time.Second, def)
 }
 
 // Read ignores keys it does not know. On an error it still returns what it could read.

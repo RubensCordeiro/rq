@@ -25,7 +25,6 @@ import (
 )
 
 const (
-	stageBudget    = 60 * time.Second
 	hardStopGrace  = 15 * time.Second
 	appReadyWait   = 30 * time.Second
 	testerLogLines = 20
@@ -51,6 +50,7 @@ var testCommand = command{
 var (
 	stageArg     = regexp.MustCompile(`^[Ss]?([0-9]+)$`)
 	extensionArg = regexp.MustCompile(`^[Xx][0-9]+$`)
+	stageID      = regexp.MustCompile(`^S[0-9]+$`)
 )
 
 func runTest(ctx context.Context, env Env, args Args) (Report, error) {
@@ -125,6 +125,10 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		return Report{}, err
 	}
 
+	if err := removeStaleTesters(ctx, eng, q.profiles("test")); err != nil {
+		return Report{}, err
+	}
+
 	id, err := randomHex(24)
 	if err != nil {
 		return Report{}, err
@@ -135,6 +139,7 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		nonce:   id[:32],
 		seed:    id[32:],
 		started: env.Now(),
+		budget:  man.RunBudget(),
 	}
 	if ri.dir, err = env.Repo.NewRunDir(ri.nonce); err != nil {
 		return Report{}, err
@@ -173,6 +178,7 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 			return false, err
 		}
 		outcomes = append(outcomes, o)
+		ri.budget = max(0, ri.budget-time.Duration(o.part.Meta.DurationMs)*time.Millisecond)
 		return o.passed(), nil
 	}
 	passed := true
@@ -203,7 +209,11 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 			parts = append(parts, o.part)
 			continue
 		}
-		parts = append(parts, errorPart(parts, ri, o.id))
+		p := errorPart(parts, ri, o.id)
+		if o.kind == outcomeKilled {
+			addKilledRequirement(p.Stages)
+		}
+		parts = append(parts, p)
 	}
 	var described []results.Stage
 	if last := outcomes[len(outcomes)-1]; len(outcomes) < len(stages) && last.stage().Status == results.Fail {
@@ -255,6 +265,9 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	report.Fields["debriefs"] = []string{}
 	if lab != nil {
 		report.Fields["machines"] = machineFields(q.machines)
+		if len(lab.oom) > 0 {
+			report.Fields["oom"] = lab.oom
+		}
 	}
 	// The site refuses a partial run that lists no Stages, so an Extension run on its own is never queued.
 	if status == results.Error || extension != "" {
@@ -308,35 +321,37 @@ func runStage(ctx context.Context, env Env, eng stack.Engine, q questStack, stag
 
 	fmt.Fprintf(env.Progress(), "Running Stage %s...\n", stage)
 	var stderr bytes.Buffer
-	hardStop := env.TesterHardStop
-	if hardStop == 0 {
-		hardStop = stageBudget + hardStopGrace
-	}
-	runCtx, cancel := context.WithTimeout(ctx, hardStop)
 	testerEnv := map[string]string{
 		"RQ_STAGES":    stage,
 		"RQ_SEED":      ri.seed,
 		"RQ_NONCE":     ri.nonce,
 		"RQ_OUT":       "/out/" + stage,
-		"RQ_BUDGET_MS": strconv.Itoa(int(stageBudget.Milliseconds())),
+		"RQ_BUDGET_MS": strconv.FormatInt(ri.budget.Milliseconds(), 10),
 		"RQ_REPO":      "/repo",
 	}
 	maps.Copy(testerEnv, setup.env)
-	exit, runErr := eng.Run(runCtx, setup.project, stack.RunOpts{
+	hardStop := ri.man.StageBudget() + hardStopGrace
+	exit, overTime, err := runTester(ctx, env, eng, setup.project, stack.RunOpts{
 		Service: "test",
-		Name:    "rq-run-" + ri.nonce,
+		Name:    testerPrefix + ri.nonce,
 		Env:     testerEnv,
 		Mounts:  []string{ri.dir + ":/out", setup.repo + ":/repo:ro"},
 		User:    strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid()),
 		Stderr:  &stderr,
-	})
-	timedOut := runCtx.Err() != nil && ctx.Err() == nil
-	cancel()
-	if runErr != nil && !timedOut {
-		return stageOutcome{}, runErr
+	}, hardStop)
+	if err != nil {
+		return stageOutcome{}, err
 	}
-	o := judge(stage, stageDir, exit, timedOut, hardStop, stderr.String())
+	var o stageOutcome
+	if overTime {
+		o = stageOutcome{kind: outcomeKilled, code: codeStageKilled, cause: fmt.Sprintf("the Tester was killed after %s", hardStop)}
+	} else {
+		o = judge(stage, stageDir, exit, stderr.String())
+	}
 	o.id = stage
+	if lab != nil {
+		lab.reportOOM(ctx, env, eng, q)
+	}
 	if o.kind == outcomeNoImage {
 		o.cause = setup.image
 	}
@@ -393,6 +408,7 @@ const (
 	outcomeStage outcomeKind = iota
 	outcomeNoImage
 	outcomeTesterError
+	outcomeKilled
 )
 
 type runInfo struct {
@@ -402,6 +418,7 @@ type runInfo struct {
 	seed    string
 	dir     string
 	started time.Time
+	budget  time.Duration
 }
 
 type stageOutcome struct {
@@ -463,10 +480,7 @@ func testerError(code, cause string) stageOutcome {
 	return stageOutcome{kind: outcomeTesterError, code: code, cause: cause}
 }
 
-func judge(stage, stageDir string, exit int, timedOut bool, hardStop time.Duration, stderr string) stageOutcome {
-	if timedOut {
-		return testerError("rq.error.tester_timeout", fmt.Sprintf("the Tester was killed after %s", hardStop))
-	}
+func judge(stage, stageDir string, exit int, stderr string) stageOutcome {
 	part, err := results.ReadPart(stageDir)
 	if err != nil {
 		if exit != 0 && missingImage(stderr) {
@@ -546,7 +560,7 @@ func writeErrorLog(runDir string, outcomes []stageOutcome) error {
 		switch o.kind {
 		case outcomeNoImage:
 			fmt.Fprintf(&b, "%s: Tester image not found\n", o.id)
-		case outcomeTesterError:
+		case outcomeTesterError, outcomeKilled:
 			fmt.Fprintf(&b, "%s: %s: %s\n", o.id, o.code, o.cause)
 		}
 	}
@@ -686,6 +700,14 @@ func (o stageOutcome) render(b *strings.Builder) stageJSON {
 		}
 		fmt.Fprintf(b, "%s error: %s\n  code: %s\n  cause: %s\n", o.id, msg, o.code, o.cause)
 		out.Code = o.code
+		return out
+	case outcomeKilled:
+		msg := killedMessage()
+		fmt.Fprintf(b, "%s error: %s (%s).\n", o.id, msg, o.code)
+		out.Code = o.code
+		if stageID.MatchString(o.id) {
+			out.Requirements = []requirementJSON{{ID: o.id + ".R0", Status: string(results.Error), Code: o.code, Message: msg}}
+		}
 		return out
 	}
 	st := o.stage()
