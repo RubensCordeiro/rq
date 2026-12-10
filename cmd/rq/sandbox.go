@@ -36,6 +36,7 @@ var sandboxCommand = command{
 	flags: func(fs *flag.FlagSet, a *Args) {
 		waitFlag(fs, a)
 		yesFlag(fs, a)
+		unsafeFlag(fs, a)
 	},
 	run: runSandbox,
 }
@@ -45,8 +46,11 @@ var startCommand = command{
 	summary:   "start the Sandbox and your app",
 	needsRepo: true,
 	needsLock: true,
-	flags:     waitFlag,
-	run:       runStart,
+	flags: func(fs *flag.FlagSet, a *Args) {
+		waitFlag(fs, a)
+		unsafeFlag(fs, a)
+	},
+	run: runStart,
 }
 
 type questStack struct {
@@ -71,6 +75,11 @@ func runSandbox(ctx context.Context, env Env, args Args) (Report, error) {
 	}
 	if args.Pos[0] != "up" && args.WaitSet {
 		return Report{}, playerError("--wait-timeout is for rq sandbox up and rq start")
+	}
+	if args.Pos[0] != "down" {
+		if _, err := checkIntegrity(env, args); err != nil {
+			return Report{}, err
+		}
 	}
 	q, err := loadQuestStack(env, args)
 	if err != nil {
@@ -109,6 +118,9 @@ func runSandbox(ctx context.Context, env Env, args Args) (Report, error) {
 func runStart(ctx context.Context, env Env, args Args) (Report, error) {
 	if len(args.Pos) != 0 {
 		return Report{}, playerError("usage: rq start [--wait-timeout <s>]")
+	}
+	if _, err := checkIntegrity(env, args); err != nil {
+		return Report{}, err
 	}
 	q, err := loadQuestStack(env, args)
 	if err != nil {

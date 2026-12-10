@@ -44,6 +44,7 @@ var testCommand = command{
 		fs.BoolVar(&a.All, "all", false, "")
 		fs.BoolVar(&a.NoReset, "no-reset", false, "")
 		fs.Bool("no-quality", false, "")
+		unsafeFlag(fs, a)
 	},
 	run: runTest,
 }
@@ -60,6 +61,10 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	}
 	if len(args.Pos) > 1 {
 		return Report{}, playerError("usage: rq test [N | X<n> | --all] [--no-reset]")
+	}
+	integrity, err := checkIntegrity(env, args)
+	if err != nil {
+		return Report{}, err
 	}
 	q, err := loadQuestStack(env, args)
 	if err != nil {
@@ -116,6 +121,12 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	if args.Unsafe {
+		integrity = results.IntegrityModified
+	}
+	if integrity == results.IntegrityModified {
+		fmt.Fprintln(env.Progress(), msgNotSentModified)
+	}
 	warnLowMemory(ctx, env, eng, q.quest)
 	lang, err := env.Repo.PlayLanguage()
 	if err != nil {
@@ -147,6 +158,11 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	if ri.dir, err = env.Repo.NewRunDir(ri.nonce); err != nil {
 		return Report{}, err
 	}
+	defer func() {
+		if err := env.Repo.PruneRuns(ri.nonce); err != nil {
+			fmt.Fprintf(env.Stderr, "Warning: cannot remove old runs: %v\n", err)
+		}
+	}()
 
 	header := fmt.Sprintf("Quest %s, challenge_version %s, Stages %s, run %s", man.ID, man.ChallengeVersion, strings.Join(stages, ", "), ri.nonce[:8])
 	fmt.Fprintln(env.Progress(), header)
@@ -280,6 +296,7 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		Gate:         slices.Concat(gate, man.AntiCheat),
 		Describe:     skipped,
 		Partial:      ri.noReset,
+		Integrity:    integrity,
 	})
 	if err != nil {
 		return Report{}, fault(fmt.Errorf("cannot join the parts: %w", err))
@@ -293,13 +310,17 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		return Report{}, &ExitError{Code: exitFault, Msg: fmt.Sprintf("cannot write results.json: %v", err), Err: err}
 	}
 	status := file.Status
-	if extension != "" {
+	if extension != "" && file.Integrity == results.IntegrityOK {
 		status = extensionStatus(outcomes[0], file.Status)
 		if ri.noReset && status == results.Pass {
 			status = results.Partial
 		}
 	}
-	if err := recordRun(env.Repo, ri, outcomes, status); err != nil {
+	counted := outcomes
+	if file.Integrity == results.IntegrityModified {
+		counted = nil
+	}
+	if err := recordRun(env.Repo, ri, counted, status); err != nil {
 		return Report{}, err
 	}
 	if latest, err = latestStages(env.Repo, man); err != nil {
@@ -318,6 +339,12 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		if len(lab.oom) > 0 {
 			report.Fields["oom"] = lab.oom
 		}
+	}
+	if file.Integrity == results.IntegrityModified {
+		if integrity != results.IntegrityModified {
+			report.Text += "\n" + msgNotSentModified
+		}
+		return report, nil
 	}
 	// The site refuses a partial run that lists no Stages, so an Extension run on its own is never queued.
 	if status == results.Error || extension != "" {

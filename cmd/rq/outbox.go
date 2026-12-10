@@ -125,6 +125,13 @@ func flush(ctx context.Context, env Env, paths []string) (flushResult, error) {
 			out = out.reject(exitFault, fmt.Sprintf("Not sent: %s is an error run. Fix the cause and run rq test again.", name))
 			continue
 		}
+		if rf.file.Integrity == results.IntegrityModified {
+			if err := env.Repo.Reject(strings.TrimSuffix(name, ".json"), msgNotSentModified); err != nil {
+				return out, fault(err)
+			}
+			out = out.reject(exitPlayer, msgNotSentModified)
+			continue
+		}
 		cat, err := env.Repo.QuestFolder(rf.file.Challenge).Messages()
 		if err != nil {
 			return out, err
@@ -274,6 +281,9 @@ func runSubmit(ctx context.Context, env Env, args Args) (Report, error) {
 		}
 		if rf.file.Status == results.Error {
 			return Report{}, &ExitError{Code: exitFault, Msg: fmt.Sprintf("%s is an error run, so it is not sent", src)}
+		}
+		if rf.file.Integrity == results.IntegrityModified {
+			return Report{}, playerError("%s", msgNotSentModified)
 		}
 		dest, err := enqueue(env.Repo, src, "")
 		if errors.Is(err, practice.ErrOutboxFull) {

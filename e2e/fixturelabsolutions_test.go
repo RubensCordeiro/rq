@@ -88,6 +88,7 @@ func repoWithSolution(t *testing.T, solution string) solutionRepo {
 	if err := os.WriteFile(filepath.Join(r.dir, "rq.yml"), []byte("schema: 1\nplay_language: python-fastapi\nui_language: en\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	addManifest(t, r.dir)
 	quest := filepath.Join(r.dir, "quests", r.quest)
 	if err := os.CopyFS(quest, os.DirFS(fixtureLabDir)); err != nil {
 		t.Fatal(err)
