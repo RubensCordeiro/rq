@@ -330,3 +330,24 @@ func TestPsReadsPublishedPorts(t *testing.T) {
 		t.Fatalf("publishers: %+v", got)
 	}
 }
+
+func TestStopNamesTheServicesToStop(t *testing.T) {
+	fake := stacktest.FakeDocker(t, map[string]stacktest.Reply{})
+	if err := stack.NewCLI(os.Environ(), nil).Stop(context.Background(), project(t), "app"); err != nil {
+		t.Fatal(err)
+	}
+	args := fake.Calls(t)[0].Args
+	want := []string{"stop", "app"}
+	if got := args[len(args)-len(want):]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("stop args %q, want %q", got, want)
+	}
+}
+
+func TestStopFailureKeepsTheComposeOutput(t *testing.T) {
+	stacktest.FakeDocker(t, map[string]stacktest.Reply{"compose_stop": {Stderr: "no such service\n", Exit: 1}})
+	err := stack.NewCLI(os.Environ(), nil).Stop(context.Background(), project(t), "app")
+	var ce *stack.CommandError
+	if !errors.As(err, &ce) || ce.Op != "stop" || !strings.Contains(ce.Tail, "no such service") {
+		t.Fatalf("want a stop CommandError, got %v", err)
+	}
+}
