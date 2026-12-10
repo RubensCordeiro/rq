@@ -27,6 +27,7 @@ type Fake struct {
 
 	UpErr      error
 	UpFunc     func(stack.Project, stack.UpOpts) error
+	UpHangs    bool
 	DownErr    error
 	StopErr    error
 	RunFunc    func(stack.RunOpts) (int, error)
@@ -63,8 +64,12 @@ func (f *Fake) record(c Call) {
 	f.calls = append(f.calls, c)
 }
 
-func (f *Fake) Up(_ context.Context, p stack.Project, o stack.UpOpts) error {
+func (f *Fake) Up(ctx context.Context, p stack.Project, o stack.UpOpts) error {
 	f.record(Call{Method: "Up", Project: p, Up: o})
+	if f.UpHangs {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	if f.UpFunc != nil {
 		return f.UpFunc(p, o)
 	}

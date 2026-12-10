@@ -38,6 +38,7 @@ type Env struct {
 	LookPath func(name string) (string, error)
 
 	TesterHardStop time.Duration
+	ResetBudget    time.Duration
 	Git            func(ctx context.Context, dir string, args ...string) error
 	Server         *url.URL
 	ServerSrc      string
@@ -96,6 +97,7 @@ type Args struct {
 	Lang     string
 	NoSubmit bool
 	As       string
+	Yes      bool
 
 	WaitTimeout int
 	WaitSet     bool
