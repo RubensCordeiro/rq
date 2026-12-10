@@ -106,7 +106,7 @@ func runAgainst(t *testing.T, which, sourceDir string) {
 	got := map[string]string{}
 	for _, stage := range []string{"S1", "S2"} {
 		stageEnv := append(append([]string{}, env...), "RQ_STAGES="+stage)
-		o, code := docker(t, kit, stageEnv, "compose", "-p", project, "--profile", "test", "run", "--rm", "--no-deps", "-T", "test")
+		o, code := docker(t, kit, stageEnv, "compose", "-p", project, "--profile", "test", "run", "--rm", "--no-deps", "-T", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "test")
 		p, err := results.ReadPart(out)
 		if err != nil {
 			t.Fatalf("stage %s: no part.json (%v); compose run exited %d:\n%s", stage, err, code, o)

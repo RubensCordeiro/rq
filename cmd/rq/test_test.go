@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -568,5 +569,19 @@ func TestAMissingStarterIsAnErrorNotTheEmptyHash(t *testing.T) {
 
 	if code != 2 || !strings.Contains(h.stderr.String(), "challenge/starter") {
 		t.Fatalf("exit %d:\n%s%s", code, h.stdout.String(), h.stderr.String())
+	}
+}
+
+func TestTheTesterRunsAsTheHostUser(t *testing.T) {
+	h, _, eng := testQuest(t)
+	p := stagePart("S1", results.Pass, passReq("S1.R1"))
+	testerReturns(t, eng, &p, 0)
+
+	h.run("test", "1")
+
+	runs := runCalls(eng)
+	want := strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid())
+	if len(runs) == 0 || runs[0].Run.User != want {
+		t.Fatalf("want the Tester run with user %q, got %+v", want, runs)
 	}
 }
