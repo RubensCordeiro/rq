@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,6 +30,15 @@ func testQuest(t *testing.T) (*harness, string, *stacktest.Fake) {
 	t.Helper()
 	h, repo, eng := startedQuest(t, noServices)
 	if err := os.WriteFile(filepath.Join(repo, "quests", "fixture-hello-counter", "challenge", "challenge.yml"), []byte(challengeYML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, "quests", "fixture-hello-counter", "challenge", "starter"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "quests", "fixture-hello-counter", "challenge", "starter", "app.py"), []byte("print(1)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "rq.yml"), []byte("schema: 1\nplay_language: python-fastapi\nui_language: en\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return h, repo, eng
@@ -100,7 +112,7 @@ func TestAFailingPartPrintsTheFailLineAndExitsOne(t *testing.T) {
 		"S1.R1 fail: GET /health returned 404, expected 200",
 		"tip: serve GET /health", "got body: not found",
 		"S1.R2 pass",
-		"fail: Stage S1",
+		"fail: 0 of 2 Stages in 0 s",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("stdout lacks %q:\n%s", want, out)
@@ -119,7 +131,7 @@ func TestAPassingPartPrintsPassLinesAndExitsZero(t *testing.T) {
 	code := h.run("test", "S1")
 
 	out := h.stdout.String()
-	if code != 0 || !strings.Contains(out, "S1.R1 pass\n") || !strings.Contains(out, "S1.R2 pass\n") || !strings.Contains(out, "pass: Stage S1") {
+	if code != 0 || !strings.Contains(out, "S1.R1 pass\n") || !strings.Contains(out, "S1.R2 pass\n") || !strings.Contains(out, "partial: 1 of 2 Stages in 0 s") {
 		t.Fatalf("exit %d:\n%s%s", code, out, h.stderr.String())
 	}
 }
@@ -293,9 +305,16 @@ func TestTestJSONHasTheStageAndRequirements(t *testing.T) {
 	h.run("test", "1", "--json")
 
 	out := h.json()
-	reqs, _ := out["requirements"].([]any)
-	if out["ok"] != false || out["exit"] != float64(1) || out["stage"] != "S1" || len(reqs) != 2 {
+	stages, _ := out["stages"].([]any)
+	s1, _ := stages[0].(map[string]any)
+	reqs, _ := s1["requirements"].([]any)
+	r1, _ := reqs[0].(map[string]any)
+	if out["ok"] != false || out["exit"] != float64(1) || out["status"] != "fail" || out["integrity"] != "ok" ||
+		len(stages) != 1 || s1["id"] != "S1" || s1["status"] != "fail" || len(reqs) != 2 || r1["id"] != "S1.R1" || r1["code"] != "rq.http.status" {
 		t.Fatalf("json %v", out)
+	}
+	if dir, _ := out["run_dir"].(string); !strings.Contains(dir, filepath.Join(".rq", "run")) {
+		t.Fatalf("run_dir %v", out["run_dir"])
 	}
 }
 
@@ -309,5 +328,245 @@ func TestATesterThatRunsOverTheBudgetIsKilledAndReportedAsATimeout(t *testing.T)
 	out := h.stdout.String()
 	if code != 2 || !strings.Contains(out, "the Tester itself ran out of time in S1") {
 		t.Fatalf("exit %d:\n%s%s", code, out, h.stderr.String())
+	}
+}
+
+type stageRun struct {
+	part *results.Part
+	exit int
+}
+
+func testerByStage(t *testing.T, eng *stacktest.Fake, runs map[string]stageRun) {
+	t.Helper()
+	eng.RunFunc = func(o stack.RunOpts) (int, error) {
+		r, ok := runs[o.Env["RQ_STAGES"]]
+		if !ok || r.part == nil {
+			return 2, nil
+		}
+		p := *r.part
+		p.Meta.Nonce, p.Meta.Seed = o.Env["RQ_NONCE"], o.Env["RQ_SEED"]
+		if err := results.WritePart(hostPath(t, o, o.Env["RQ_OUT"]), p); err != nil {
+			t.Fatal(err)
+		}
+		return r.exit, nil
+	}
+}
+
+func bothPass() map[string]stageRun {
+	s1 := stagePart("S1", results.Pass, passReq("S1.R1"), passReq("S1.R2"))
+	s2 := stagePart("S2", results.Pass, passReq("S2.R1"), passReq("S2.R2"))
+	return map[string]stageRun{"S1": {&s1, 0}, "S2": {&s2, 0}}
+}
+
+func newestRun(t *testing.T, repo string) string {
+	t.Helper()
+	dirs, _ := filepath.Glob(filepath.Join(repo, ".rq", "run", "*"))
+	if len(dirs) != 1 {
+		t.Fatalf("want one run folder, got %v", dirs)
+	}
+	return dirs[0]
+}
+
+func TestNoArgumentRunsEveryStageInOrderAndPasses(t *testing.T) {
+	h, repo, eng := testQuest(t)
+	runs := bothPass()
+	testerByStage(t, eng, runs)
+
+	code := h.run("test")
+
+	out := h.stdout.String()
+	if code != 0 || !strings.Contains(out, "pass: 2 of 2 Stages in 0 s") || !strings.Contains(out, "S2.R2 pass") {
+		t.Fatalf("exit %d:\n%s%s", code, out, h.stderr.String())
+	}
+	var stages []string
+	for _, c := range runCalls(eng) {
+		stages = append(stages, c.Run.Env["RQ_STAGES"])
+	}
+	if !slices.Equal(stages, []string{"S1", "S2"}) {
+		t.Fatalf("stages run %v", stages)
+	}
+	f, err := results.Read(filepath.Join(newestRun(t, repo), "results.json"))
+	if err != nil || f.Status != results.Pass || len(f.Stages) != 2 || f.PlayLanguage != "python-fastapi" {
+		t.Fatalf("results %+v err %v", f, err)
+	}
+}
+
+func TestAFailedFirstStageStopsTheRunAndGivesFail(t *testing.T) {
+	h, repo, eng := testQuest(t)
+	runs := bothPass()
+	bad := stagePart("S1", results.Fail, failReq("S1.R1", "GET /health returned 404, expected 200", ""))
+	runs["S1"] = stageRun{&bad, 1}
+	testerByStage(t, eng, runs)
+
+	code := h.run("test")
+
+	if code != 1 || len(runCalls(eng)) != 1 || !strings.Contains(h.stdout.String(), "fail: 0 of 2 Stages") {
+		t.Fatalf("exit %d runs %d:\n%s%s", code, len(runCalls(eng)), h.stdout.String(), h.stderr.String())
+	}
+	f, err := results.Read(filepath.Join(newestRun(t, repo), "results.json"))
+	if err != nil || f.Status != results.Fail || len(f.Stages) != 1 || f.Stages[0].Status != results.Fail {
+		t.Fatalf("results %+v err %v", f, err)
+	}
+}
+
+func TestAOneStageRunThatPassesIsPartialAndExitsZero(t *testing.T) {
+	h, repo, eng := testQuest(t)
+	runs := bothPass()
+	testerByStage(t, eng, runs)
+
+	code := h.run("test", "1")
+
+	if code != 0 || !strings.Contains(h.stdout.String(), "partial: 1 of 2 Stages") {
+		t.Fatalf("exit %d:\n%s%s", code, h.stdout.String(), h.stderr.String())
+	}
+	f, _ := results.Read(filepath.Join(newestRun(t, repo), "results.json"))
+	if f.Status != results.Partial {
+		t.Fatalf("status %s", f.Status)
+	}
+}
+
+func TestResultsJSONIsTheBytesBuildReturned(t *testing.T) {
+	h, repo, eng := testQuest(t)
+	runs := bothPass()
+	testerByStage(t, eng, runs)
+
+	h.run("test")
+
+	got, err := os.ReadFile(filepath.Join(newestRun(t, repo), "results.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := results.Read(filepath.Join(newestRun(t, repo), "results.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := results.Marshal(f)
+	if err != nil || string(again) != string(got) {
+		t.Fatalf("file is not in the canonical form:\n%s", got)
+	}
+	if f.Meta.ConfigHash == "" || f.Meta.RepoTreeHash == "" || f.Meta.StartedAt != "2026-01-02T03:04:05Z" {
+		t.Fatalf("meta %+v", f.Meta)
+	}
+}
+
+func TestStateRecordsTheStagesPassedAndTheLastRun(t *testing.T) {
+	h, repo, eng := testQuest(t)
+	runs := bothPass()
+	bad := stagePart("S2", results.Fail, failReq("S2.R1", "wrong", ""))
+	runs["S2"] = stageRun{&bad, 1}
+	testerByStage(t, eng, runs)
+
+	h.run("test")
+
+	data, err := os.ReadFile(filepath.Join(repo, ".rq", "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st struct {
+		ActiveQuest string `json:"active_quest"`
+		Quests      map[string]struct {
+			StagesPassed []string `json:"stages_passed"`
+			LastRun      struct {
+				Nonce  string `json:"nonce"`
+				Status string `json:"status"`
+			} `json:"last_run"`
+		} `json:"quests"`
+	}
+	if err := json.Unmarshal(data, &st); err != nil {
+		t.Fatal(err)
+	}
+	q := st.Quests["fixture/hello-counter"]
+	if st.ActiveQuest != "fixture/hello-counter" || !slices.Equal(q.StagesPassed, []string{"S1"}) ||
+		q.LastRun.Status != "fail" || !strings.HasSuffix(newestRun(t, repo), q.LastRun.Nonce) {
+		t.Fatalf("state %s", data)
+	}
+}
+
+func TestAnErrorRunStillWritesAResultsFileMarkedError(t *testing.T) {
+	h, repo, eng := testQuest(t)
+	runs := bothPass()
+	delete(runs, "S2")
+	testerByStage(t, eng, runs)
+
+	code := h.run("test")
+
+	if code != 2 || !strings.Contains(h.stdout.String(), "error: 1 of 2 Stages") {
+		t.Fatalf("exit %d:\n%s%s", code, h.stdout.String(), h.stderr.String())
+	}
+	f, err := results.Read(filepath.Join(newestRun(t, repo), "results.json"))
+	if err != nil || f.Status != results.Error || len(f.Stages) != 2 || f.Stages[1].Status != results.Error {
+		t.Fatalf("results %+v err %v", f, err)
+	}
+	if _, err := os.Stat(filepath.Join(newestRun(t, repo), "tester.log")); err != nil {
+		t.Fatalf("the cause should be kept: %v", err)
+	}
+}
+
+func treeHash(t *testing.T, h *harness, repo string) string {
+	t.Helper()
+	runs := bothPass()
+	testerByStage(t, h.env.Engine.(*stacktest.Fake), runs)
+	if code := h.run("test", "1"); code != 0 {
+		t.Fatalf("exit %d:\n%s%s", code, h.stdout.String(), h.stderr.String())
+	}
+	dirs, _ := filepath.Glob(filepath.Join(repo, ".rq", "run", "*", "results.json"))
+	newest := dirs[0]
+	for _, d := range dirs {
+		if fi, _ := os.Stat(d); fi != nil {
+			if ni, _ := os.Stat(newest); fi.ModTime().After(ni.ModTime()) {
+				newest = d
+			}
+		}
+	}
+	f, err := results.Read(newest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.Meta.RepoTreeHash
+}
+
+func TestChangingAStarterFileChangesTheRepoTreeHash(t *testing.T) {
+	h, repo, _ := testQuest(t)
+	before := treeHash(t, h, repo)
+	app := filepath.Join(repo, "quests", "fixture-hello-counter", "challenge", "starter", "app.py")
+	if err := os.WriteFile(app, []byte("print(2)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(10 * time.Millisecond)
+	after := treeHash(t, h, repo)
+	empty := sha256.Sum256(nil)
+	if before == after || before == hex.EncodeToString(empty[:]) {
+		t.Fatalf("before %s after %s", before, after)
+	}
+}
+
+func TestASymlinkedStarterIsHashedByItsContent(t *testing.T) {
+	h, repo, _ := testQuest(t)
+	plain := treeHash(t, h, repo)
+	challenge := filepath.Join(repo, "quests", "fixture-hello-counter", "challenge")
+	real := filepath.Join(challenge, "starters-real")
+	if err := os.Rename(filepath.Join(challenge, "starter"), real); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("starters-real", filepath.Join(challenge, "starter")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(10 * time.Millisecond)
+	if linked := treeHash(t, h, repo); linked != plain {
+		t.Fatalf("symlinked %s, plain %s", linked, plain)
+	}
+}
+
+func TestAMissingStarterIsAnErrorNotTheEmptyHash(t *testing.T) {
+	h, repo, eng := testQuest(t)
+	if err := os.RemoveAll(filepath.Join(repo, "quests", "fixture-hello-counter", "challenge", "starter")); err != nil {
+		t.Fatal(err)
+	}
+	testerByStage(t, eng, bothPass())
+
+	code := h.run("test", "1")
+
+	if code != 2 || !strings.Contains(h.stderr.String(), "challenge/starter") {
+		t.Fatalf("exit %d:\n%s%s", code, h.stdout.String(), h.stderr.String())
 	}
 }
