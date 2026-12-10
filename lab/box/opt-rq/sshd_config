@@ -1,0 +1,20 @@
+Port 2222
+ListenAddress 0.0.0.0
+HostKey /opt/rq/ssh_host_ed25519_key
+# The default pid file belongs to the machine's own sshd; sharing it lets a Lesson stop the door.
+PidFile /run/rq/door.pid
+AllowUsers tester
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+UsePAM no
+AuthorizedKeysFile /opt/rq/authorized_keys
+# On Linux the mounted key keeps the host user's uid, which StrictModes refuses.
+StrictModes no
+AllowTcpForwarding no
+X11Forwarding no
+PermitTTY no
+MaxSessions 20
+MaxStartups 20:30:60
+LoginGraceTime 10
+ClientAliveInterval 15

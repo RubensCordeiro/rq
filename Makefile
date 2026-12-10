@@ -31,7 +31,12 @@ fixture-image:
 	@docker build -q -t $(IMAGE) $(BUILD) >/dev/null
 	@echo "built $(IMAGE)"
 
+.PHONY: box-image
+box-image:
+	@. lab/box/versions.env && docker build -q --platform linux/$$(go env GOARCH) --build-arg SNAPSHOT=$$SNAPSHOT -t rq-box:local lab/box >/dev/null
+	@echo "built rq-box:local"
+
 .PHONY: check-docker
-check-docker: fixture-image
+check-docker: fixture-image box-image
 	@go test -tags e2e -count=1 ./e2e/... ./internal/stack/...
 	@echo "check-docker: ok"
