@@ -16,17 +16,19 @@ type describedRequirement struct {
 type describedStage struct {
 	ID           string                 `json:"id"`
 	Title        string                 `json:"title"`
+	BudgetMs     int64                  `json:"budget_ms"`
 	Requirements []describedRequirement `json:"requirements"`
 }
 
 type description struct {
-	Stages []describedStage `json:"stages"`
+	RunBudgetMs int64            `json:"run_budget_ms"`
+	Stages      []describedStage `json:"stages"`
 }
 
-func describe(cfg Config) description {
-	d := description{Stages: []describedStage{}}
+func describe(cfg Config, m Manifest) description {
+	d := description{RunBudgetMs: runBudget(m).Milliseconds(), Stages: []describedStage{}}
 	for _, s := range cfg.Stages {
-		ds := describedStage{ID: s.ID, Title: s.Title, Requirements: []describedRequirement{}}
+		ds := describedStage{ID: s.ID, Title: s.Title, BudgetMs: stageBudget(m, s).Milliseconds(), Requirements: []describedRequirement{}}
 		for _, r := range s.Requirements {
 			ds.Requirements = append(ds.Requirements, describedRequirement{ID: r.ID, Title: r.Title, TimeoutMs: timeoutOf(r).Milliseconds()})
 		}
