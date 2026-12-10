@@ -49,6 +49,9 @@ func newHarness(t *testing.T) *harness {
 			h.waits = append(h.waits, d)
 			return nil
 		},
+
+		FreeDisk: func(string) (int64, error) { return 100 << 30, nil },
+		LookPath: func(name string) (string, error) { return "/usr/bin/" + name, nil },
 	}
 	return h
 }

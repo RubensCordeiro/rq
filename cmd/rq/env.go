@@ -32,7 +32,9 @@ type Env struct {
 	StdoutTTY bool
 	Build     Build
 
-	Engine stack.Engine
+	Engine   stack.Engine
+	FreeDisk func(dir string) (int64, error)
+	LookPath func(name string) (string, error)
 
 	TesterHardStop time.Duration
 	Git            func(ctx context.Context, dir string, args ...string) error

@@ -17,6 +17,7 @@ type command struct {
 	summary   string
 	needsRepo bool
 	needsLock bool
+	usesRepo  bool
 	flags     func(fs *flag.FlagSet, a *Args)
 	run       func(ctx context.Context, env Env, args Args) (Report, error)
 }
@@ -141,6 +142,10 @@ func execute(ctx context.Context, env Env, g globals, cmd *command, args Args) (
 			return Report{}, err
 		}
 		env.Repo = repo
+	} else if cmd.usesRepo {
+		if repo, err := practice.Find(env.Cwd, g.repo); err == nil {
+			env.Repo = repo
+		}
 	}
 	if cmd.needsLock {
 		release, err := env.Repo.Lock(env.Pid)

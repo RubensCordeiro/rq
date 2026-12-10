@@ -87,6 +87,7 @@ func runSandbox(ctx context.Context, env Env, args Args) (Report, error) {
 		}
 		return Report{Text: "Sandbox is down.", Fields: q.fields("")}, nil
 	}
+	warnLowMemory(ctx, env, eng, q.quest)
 	if err := eng.Up(ctx, q.profiles(), stack.UpOpts{WaitTimeout: q.waitTime}); err != nil {
 		return Report{}, err
 	}
@@ -108,6 +109,7 @@ func runStart(ctx context.Context, env Env, args Args) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	warnLowMemory(ctx, env, eng, q.quest)
 	if len(q.sandbox) > 0 {
 		fmt.Fprintln(env.Progress(), "Starting the Sandbox...")
 		if err := eng.Up(ctx, q.profiles(), stack.UpOpts{WaitTimeout: q.waitTime}); err != nil {
@@ -165,6 +167,8 @@ func appURLOf(containers []stack.Container) string {
 	return ""
 }
 
+func composeProject(folder string) string { return "rq-" + folder }
+
 func loadQuestStack(env Env, args Args) (questStack, error) {
 	quest, err := env.Repo.ResolveQuest(env.Quest, env.Cwd)
 	if err != nil {
@@ -177,7 +181,7 @@ func loadQuestStack(env Env, args Args) (questStack, error) {
 	return questStack{
 		quest: quest,
 		project: stack.Project{
-			Name:  "rq-" + quest.Folder,
+			Name:  composeProject(quest.Folder),
 			Files: []string{quest.ComposeFile()},
 		},
 		sandbox:  services,

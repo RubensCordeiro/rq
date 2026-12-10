@@ -46,6 +46,8 @@ n=$(( $(ls "$d/calls" | wc -l) + 1 ))
   for a in "$@"; do printf 'arg\t%s\n' "$a"; done
 } > "$d/calls/$n"
 key=$1
+case $1 in context|system) key="${1}_$2" ;; esac
+[ "$*" = 'info --format {{json .}}' ] && key=info_json
 if [ "$1" = compose ]; then
   shift
   while [ $# -gt 0 ]; do

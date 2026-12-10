@@ -40,7 +40,10 @@ func (d *doctorAPI) FetchCatalog(_ context.Context, u string) (catalogReply, err
 }
 
 func goodEngine() *stacktest.Fake {
-	return &stacktest.Fake{Info: stack.EngineInfo{Docker: "27.0.1", Compose: "2.29.0"}}
+	return &stacktest.Fake{
+		Info:     stack.EngineInfo{Docker: "27.0.1", Compose: "2.29.0"},
+		HostInfo: stack.HostInfo{Kind: stack.OrbStack, MemTotal: 8 << 30, CgroupVersion: "2"},
+	}
 }
 
 func goodCatalog() catalogReply {
@@ -78,11 +81,11 @@ func TestDoctorWithEverythingFineExitsZero(t *testing.T) {
 		t.Fatalf("exit %d\n%s%s", code, h.stdout.String(), h.stderr.String())
 	}
 	lines := strings.Split(strings.TrimSpace(h.stdout.String()), "\n")
-	if len(lines) != 7 {
-		t.Fatalf("want 7 lines:\n%s", h.stdout.String())
+	if len(lines) != 13 {
+		t.Fatalf("want 13 lines:\n%s", h.stdout.String())
 	}
 	for _, l := range lines {
-		if !strings.HasPrefix(l, "ok ") {
+		if !strings.HasPrefix(l, "ok ") && !strings.HasPrefix(l, "info ") {
 			t.Fatalf("line not ok: %q", l)
 		}
 	}
@@ -246,7 +249,8 @@ func TestDoctorJSONListsTheChecksInOrder(t *testing.T) {
 	h := doctorHarness(t, &doctorAPI{reply: goodCatalog()}, goodEngine())
 	h.run("doctor", "--json", "--server", "http://localhost:3100")
 	ids, _ := checkIDs(t, h)
-	want := []string{"version", "server", "catalog", "login", "docker", "engine", "compose"}
+	want := []string{"version", "server", "catalog", "login", "docker", "engine", "compose",
+		"resources", "disk", "cgroup", "engine_kind", "uv", "quest_disk"}
 	if strings.Join(ids, ",") != strings.Join(want, ",") {
 		t.Fatalf("ids %v", ids)
 	}

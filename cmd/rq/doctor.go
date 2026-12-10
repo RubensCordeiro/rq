@@ -8,13 +8,15 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/internal/stack"
 )
 
 var doctorCommand = command{
-	name:    "doctor",
-	summary: "check the server, the catalog, your login and Docker",
-	run:     runDoctor,
+	name:     "doctor",
+	summary:  "check the server, the catalog, your login and Docker",
+	usesRepo: true,
+	run:      runDoctor,
 }
 
 type check struct {
@@ -37,13 +39,21 @@ func newCheck(id, status, format string, args ...any) check {
 	return check{ID: id, Status: status, Detail: fmt.Sprintf(format, args...)}
 }
 
+func (c check) line() string { return fmt.Sprintf("%-4s %-11s %s", c.Status, c.ID, c.Detail) }
+
 const (
 	statusOK   = "ok"
 	statusWarn = "warn"
 	statusFail = "fail"
+	statusInfo = "info"
 )
 
 func runDoctor(ctx context.Context, env Env, _ Args) (Report, error) {
+	need, questErr := activeRequires(env)
+	var badInput *practice.PlayerError
+	if errors.As(questErr, &badInput) {
+		return Report{}, questErr
+	}
 	cfg, err := readConfig(env.ConfigDir)
 	if err != nil {
 		return Report{}, err
@@ -65,11 +75,18 @@ func runDoctor(ctx context.Context, env Env, _ Args) (Report, error) {
 		return Report{}, err
 	}
 	checks = append(checks, login)
-	checks = append(checks, dockerChecks(ctx, env)...)
+	docker := dockerChecks(ctx, env)
+	engineUp := slices.ContainsFunc(docker, func(c check) bool { return c.ID == checkEngine && c.Status == statusOK })
+	checks = append(checks, docker...)
+	if questErr != nil {
+		checks = append(checks, newCheck(checkQuest, statusWarn, "%v. Using the defaults.", questErr))
+	}
+	checks = append(checks, machineChecks(ctx, env, need, engineUp)...)
+	checks = append(checks, uvCheck(env), questDiskCheck(ctx, env, engineUp))
 
 	var text strings.Builder
 	for _, c := range checks {
-		fmt.Fprintf(&text, "%-4s %-8s %s\n", c.Status, c.ID, c.Detail)
+		fmt.Fprintln(&text, c.line())
 	}
 	code := doctorExit(checks)
 	return Report{
@@ -124,6 +141,8 @@ func loginCheck(ctx context.Context, env Env, api Server) (check, error) {
 
 var dockerStages = []string{checkDocker, checkEngine, checkCompose}
 
+const dockerSkipped = "Not checked: an earlier Docker check failed."
+
 func dockerChecks(ctx context.Context, env Env) []check {
 	info, err := env.engine().Version(ctx)
 	passed := len(dockerStages)
@@ -153,7 +172,7 @@ func dockerChecks(ctx context.Context, env Env) []check {
 		case i == passed:
 			checks[i] = newCheck(id, statusFail, "%s", detail)
 		default:
-			checks[i] = newCheck(id, statusWarn, "Not checked: an earlier Docker check failed.")
+			checks[i] = newCheck(id, statusWarn, dockerSkipped)
 		}
 	}
 	return checks

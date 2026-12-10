@@ -29,6 +29,10 @@ type Fake struct {
 	PsErr      error
 	Info       stack.EngineInfo
 	VersionErr error
+	HostInfo   stack.HostInfo
+	HostErr    error
+	Usage      map[string]int64
+	UsageErr   error
 }
 
 var _ stack.Engine = (*Fake)(nil)
@@ -80,4 +84,14 @@ func (f *Fake) Ps(_ context.Context, p stack.Project) ([]stack.Container, error)
 func (f *Fake) Version(context.Context) (stack.EngineInfo, error) {
 	f.record(Call{Method: "Version"})
 	return f.Info, f.VersionErr
+}
+
+func (f *Fake) Host(context.Context) (stack.HostInfo, error) {
+	f.record(Call{Method: "Host"})
+	return f.HostInfo, f.HostErr
+}
+
+func (f *Fake) DiskUsage(context.Context) (map[string]int64, error) {
+	f.record(Call{Method: "DiskUsage"})
+	return f.Usage, f.UsageErr
 }
