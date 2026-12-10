@@ -46,7 +46,37 @@ func (s Stack) recreate(ctx context.Context, p Project, machines []practice.Mach
 	if err := s.KnownHosts(ctx, keyMounted(machines)); err != nil {
 		return err
 	}
+	return s.offline(ctx, egress)
+}
+
+func (s Stack) Offline(ctx context.Context, p Project) error {
+	egress, err := s.quest.NetworkName(p.Name, "egress")
+	if err != nil {
+		return err
+	}
+	return s.offline(ctx, egress)
+}
+
+func (s Stack) offline(ctx context.Context, egress string) error {
 	return s.engine.Network(ctx, NetDisconnect, egress, containerPrefix+"box")
+}
+
+func (s Stack) Running(ctx context.Context, p Project) (ready, none bool, err error) {
+	machines, err := s.quest.Machines()
+	if err != nil {
+		return false, false, err
+	}
+	containers, err := s.engine.Ps(ctx, p)
+	if err != nil {
+		return false, false, err
+	}
+	ready = true
+	for _, m := range machines {
+		if !slices.ContainsFunc(containers, func(c Container) bool { return c.Service == m.Name && c.ready() }) {
+			ready = false
+		}
+	}
+	return ready, len(containers) == 0, nil
 }
 
 func (s Stack) tooSlow(ctx context.Context, p Project, machines []practice.Machine) error {

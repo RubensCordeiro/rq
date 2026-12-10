@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	doorPort        = "2222"
+	doorPort        = 2222
 	hostKeyFile     = "/opt/rq/ssh_host_ed25519_key.pub"
 	containerPrefix = "quest-"
 )
@@ -28,7 +28,7 @@ func (s Stack) KnownHosts(ctx context.Context, machines []practice.Machine) erro
 		if err != nil {
 			return fmt.Errorf("cannot read the host key of %s: %w", m.Name, err)
 		}
-		fmt.Fprintf(&file, "[%s]:%s,[%s]:%s %s", m.Name, doorPort, m.IP, doorPort, ssh.MarshalAuthorizedKey(key))
+		fmt.Fprintf(&file, "[%s]:%d,[%s]:%d %s", m.Name, doorPort, m.IP, doorPort, ssh.MarshalAuthorizedKey(key))
 	}
 	return fsx.WriteAtomic(filepath.Join(s.keysDir(), "known_hosts"), file.Bytes(), 0o644)
 }

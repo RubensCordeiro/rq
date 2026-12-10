@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -91,7 +92,12 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	header := fmt.Sprintf("Quest %s, challenge_version %s, Stages %s, run %s", man.ID, man.ChallengeVersion, strings.Join(stages, ", "), ri.nonce[:8])
 	fmt.Fprintln(env.Progress(), header)
 
-	if len(q.sandbox) > 0 {
+	var lab *labRun
+	if len(q.machines) > 0 {
+		if lab, err = startLab(ctx, env, eng, q); err != nil {
+			return Report{}, err
+		}
+	} else if len(q.sandbox) > 0 {
 		fmt.Fprintln(env.Progress(), "Starting the Sandbox...")
 		if err := eng.Up(ctx, q.profiles(), stack.UpOpts{WaitTimeout: q.waitTime}); err != nil {
 			return Report{}, err
@@ -100,7 +106,7 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 
 	var outcomes []stageOutcome
 	for _, stage := range stages {
-		o, err := runStage(ctx, env, eng, q, stage, ri)
+		o, err := runStage(ctx, env, eng, q, stage, ri, lab)
 		if err != nil {
 			return Report{}, err
 		}
@@ -153,6 +159,9 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		return Report{}, err
 	}
 	report := testReport(outcomes, file, ri, env.Now().Sub(ri.started))
+	if lab != nil {
+		report.Fields["machines"] = machineFields(q.machines)
+	}
 	if file.Status == results.Error {
 		return report, nil
 	}
@@ -182,18 +191,20 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	return report, nil
 }
 
-func runStage(ctx context.Context, env Env, eng stack.Engine, q questStack, stage string, ri runInfo) (stageOutcome, error) {
+func runStage(ctx context.Context, env Env, eng stack.Engine, q questStack, stage string, ri runInfo, lab *labRun) (stageOutcome, error) {
 	stageDir := filepath.Join(ri.dir, stage)
 	if err := os.MkdirAll(stageDir, 0o755); err != nil {
 		return stageOutcome{}, &ExitError{Code: exitFault, Msg: fmt.Sprintf("cannot create %s: %v", stageDir, err), Err: err}
 	}
-	fmt.Fprintf(env.Progress(), "Restarting your app for Stage %s...\n", stage)
-	appProject := q.profiles("app")
-	if err := eng.Stop(ctx, appProject, "app"); err != nil {
-		return stageOutcome{}, err
+	var setup testerSetup
+	var err error
+	if lab != nil {
+		setup, err = lab.prepare(ctx, env, q, stage)
+	} else {
+		setup, err = restartApp(ctx, env, eng, q, stage)
 	}
-	if err := eng.Up(ctx, appProject, stack.UpOpts{Services: []string{"app"}, WaitTimeout: appReadyWait}); err != nil {
-		return stageOutcome{}, &ExitError{Code: exitPlayer, Msg: fmt.Sprintf("your app did not turn healthy: %v", err), Err: err}
+	if err != nil {
+		return stageOutcome{}, err
 	}
 
 	fmt.Fprintf(env.Progress(), "Running Stage %s...\n", stage)
@@ -203,21 +214,22 @@ func runStage(ctx context.Context, env Env, eng stack.Engine, q questStack, stag
 		hardStop = stageBudget + hardStopGrace
 	}
 	runCtx, cancel := context.WithTimeout(ctx, hardStop)
-	exit, runErr := eng.Run(runCtx, q.profiles("test"), stack.RunOpts{
+	testerEnv := map[string]string{
+		"RQ_STAGES":    stage,
+		"RQ_SEED":      ri.seed,
+		"RQ_NONCE":     ri.nonce,
+		"RQ_OUT":       "/out/" + stage,
+		"RQ_BUDGET_MS": strconv.Itoa(int(stageBudget.Milliseconds())),
+		"RQ_REPO":      "/repo",
+	}
+	maps.Copy(testerEnv, setup.env)
+	exit, runErr := eng.Run(runCtx, setup.project, stack.RunOpts{
 		Service: "test",
-		Env: map[string]string{
-			"RQ_STAGES":    stage,
-			"RQ_SEED":      ri.seed,
-			"RQ_NONCE":     ri.nonce,
-			"RQ_OUT":       "/out/" + stage,
-			"RQ_APP_URL":   "http://app:8000",
-			"RQ_SANDBOX":   "services",
-			"RQ_BUDGET_MS": strconv.Itoa(int(stageBudget.Milliseconds())),
-			"RQ_REPO":      "/repo",
-		},
-		Mounts: []string{ri.dir + ":/out", env.Repo.Dir + ":/repo:ro"},
-		User:   strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid()),
-		Stderr: &stderr,
+		Name:    "rq-run-" + ri.nonce,
+		Env:     testerEnv,
+		Mounts:  []string{ri.dir + ":/out", setup.repo + ":/repo:ro"},
+		User:    strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid()),
+		Stderr:  &stderr,
 	})
 	timedOut := runCtx.Err() != nil && ctx.Err() == nil
 	cancel()
@@ -226,7 +238,34 @@ func runStage(ctx context.Context, env Env, eng stack.Engine, q questStack, stag
 	}
 	o := judge(stage, stageDir, exit, timedOut, hardStop, stderr.String())
 	o.id = stage
+	if o.kind == outcomeNoImage {
+		o.cause = setup.image
+	}
 	return o, nil
+}
+
+type testerSetup struct {
+	project stack.Project
+	env     map[string]string
+	repo    string
+	image   string
+}
+
+func restartApp(ctx context.Context, env Env, eng stack.Engine, q questStack, stage string) (testerSetup, error) {
+	fmt.Fprintf(env.Progress(), "Restarting your app for Stage %s...\n", stage)
+	appProject := q.profiles("app")
+	if err := eng.Stop(ctx, appProject, "app"); err != nil {
+		return testerSetup{}, err
+	}
+	if err := eng.Up(ctx, appProject, stack.UpOpts{Services: []string{"app"}, WaitTimeout: appReadyWait}); err != nil {
+		return testerSetup{}, &ExitError{Code: exitPlayer, Msg: fmt.Sprintf("your app did not turn healthy: %v", err), Err: err}
+	}
+	return testerSetup{
+		project: q.profiles("test"),
+		env:     map[string]string{"RQ_APP_URL": "http://app:8000", "RQ_SANDBOX": "services"},
+		repo:    env.Repo.Dir,
+		image:   "fixture-image",
+	}, nil
 }
 
 func describeStages(ctx context.Context, eng stack.Engine, q questStack) ([]results.Stage, error) {
@@ -436,7 +475,7 @@ func (o stageOutcome) render(b *strings.Builder) stageJSON {
 	out := stageJSON{ID: o.id, Status: string(results.Error), Requirements: []requirementJSON{}}
 	switch o.kind {
 	case outcomeNoImage:
-		b.WriteString("error: Tester image not found. Run make fixture-image in the rq repo.\n")
+		fmt.Fprintf(b, "error: Tester image not found. Run make %s in the rq repo.\n", o.cause)
 		return out
 	case outcomeTesterError:
 		msg, err := results.Render(results.Catalog{}, o.code, map[string]any{"req": o.id}, "en")

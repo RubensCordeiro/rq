@@ -37,6 +37,7 @@ type UpOpts struct {
 
 type RunOpts struct {
 	Service string
+	Name    string
 	Args    []string
 	Env     map[string]string
 	Mounts  []string
