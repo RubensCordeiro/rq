@@ -275,6 +275,9 @@ func runSubmit(ctx context.Context, env Env, args Args) (Report, error) {
 		if rf.file.Status == results.Error {
 			return Report{}, &ExitError{Code: exitFault, Msg: fmt.Sprintf("%s is an error run, so it is not sent", src)}
 		}
+		if rf.file.Integrity == results.IntegrityModified {
+			return Report{}, playerError("%s", msgNotSentModified)
+		}
 		dest, err := enqueue(env.Repo, src, "")
 		if errors.Is(err, practice.ErrOutboxFull) {
 			return Report{}, playerError("%s", msgOutboxFull)

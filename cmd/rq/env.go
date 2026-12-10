@@ -52,6 +52,7 @@ type Env struct {
 	Verbose     bool
 	NoColor     bool
 	stopped     *[]string
+	modified    *[]string
 }
 
 func (e Env) after(d time.Duration) <-chan time.Time {
@@ -108,6 +109,7 @@ type Args struct {
 	NoReset  bool
 	As       string
 	Yes      bool
+	Unsafe   bool
 
 	WaitTimeout int
 	WaitSet     bool

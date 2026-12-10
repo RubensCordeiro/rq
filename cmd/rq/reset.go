@@ -17,8 +17,11 @@ var resetCommand = command{
 	summary:   "put the lab back to its starting state (--yes)",
 	needsRepo: true,
 	needsLock: true,
-	flags:     yesFlag,
-	run:       runReset,
+	flags: func(fs *flag.FlagSet, a *Args) {
+		yesFlag(fs, a)
+		unsafeFlag(fs, a)
+	},
+	run: runReset,
 }
 
 func yesFlag(fs *flag.FlagSet, a *Args) { fs.BoolVar(&a.Yes, "yes", false, "") }
@@ -26,6 +29,9 @@ func yesFlag(fs *flag.FlagSet, a *Args) { fs.BoolVar(&a.Yes, "yes", false, "") }
 func runReset(ctx context.Context, env Env, args Args) (Report, error) {
 	if len(args.Pos) != 0 {
 		return Report{}, playerError("usage: rq reset [--yes]")
+	}
+	if _, err := checkIntegrity(env, args); err != nil {
+		return Report{}, err
 	}
 	q, err := loadQuestStack(env, args)
 	if err != nil {

@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"time"
 
 	"github.com/RubensCordeiro/rq/internal/fsx"
 )
@@ -20,6 +23,39 @@ func (r Repo) NewRunDir(nonce string) (string, error) {
 }
 
 func (r Repo) RunResults(nonce string) string { return filepath.Join(r.RunDir(nonce), "results.json") }
+
+const keptRuns = 10
+
+var runNonce = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+func (r Repo) PruneRuns(current string) error {
+	runs := filepath.Dir(r.RunDir(current))
+	entries, err := os.ReadDir(runs)
+	if err != nil {
+		return err
+	}
+	type run struct {
+		name string
+		at   time.Time
+	}
+	var others []run
+	for _, e := range entries {
+		if !e.IsDir() || !runNonce.MatchString(e.Name()) || e.Name() == current {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		others = append(others, run{e.Name(), info.ModTime()})
+	}
+	slices.SortFunc(others, func(a, b run) int { return b.at.Compare(a.at) })
+	var errs []error
+	for _, old := range others[min(len(others), keptRuns-1):] {
+		errs = append(errs, os.RemoveAll(filepath.Join(runs, old.name)))
+	}
+	return errors.Join(errs...)
+}
 
 func (r Repo) outboxDir() string { return filepath.Join(r.Dir, ".rq", "outbox") }
 

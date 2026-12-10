@@ -1,12 +1,16 @@
 package practice
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/RubensCordeiro/rq/internal/fsx"
 )
@@ -28,6 +32,44 @@ type manifest struct {
 }
 
 func (r Repo) manifestPath() string { return filepath.Join(r.Dir, ".rq", "manifest.json") }
+
+func (r Repo) ModifiedGateFiles(q Quest) ([]string, error) {
+	data, err := os.ReadFile(r.manifestPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("cannot read .rq/manifest.json: %v", err)
+	}
+	var m manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, fmt.Errorf(".rq/manifest.json is not valid JSON: %v", err)
+	}
+	var modified []string
+	for _, f := range m.Files {
+		rel, ok := strings.CutPrefix(f.Path, "quests/"+q.Folder+"/")
+		if !ok || f.Owner != OwnerManaged || !isGateFile(rel) {
+			continue
+		}
+		content, err := os.ReadFile(filepath.Join(q.Dir, filepath.FromSlash(rel)))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("cannot read %s: %v", f.Path, err)
+		}
+		if sum := sha256.Sum256(content); err != nil || hex.EncodeToString(sum[:]) != f.SHA256 {
+			modified = append(modified, rel)
+		}
+	}
+	return modified, nil
+}
+
+func isGateFile(rel string) bool {
+	switch rel {
+	case "compose.yml", "versions.yml", "quest.yml", "challenge/challenge.yml":
+		return true
+	}
+	overlay, _ := path.Match("compose.*.yml", rel)
+	return overlay || strings.HasPrefix(rel, "sandbox/")
+}
 
 func (r Repo) AddManaged(add []ManifestFile) (undo func(), err error) {
 	file := r.manifestPath()

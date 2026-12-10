@@ -108,6 +108,7 @@ func run(ctx context.Context, args []string, env Env) int {
 	p := parseArgs(args)
 	env.JSON = p.g.json
 	env.stopped = new([]string)
+	env.modified = new([]string)
 	if p.err != nil {
 		return finish(ctx, env, Report{}, p.err)
 	}
@@ -177,6 +178,7 @@ func finish(ctx context.Context, env Env, report Report, err error) int {
 		if len(*env.stopped) > 0 {
 			obj["stopped"] = *env.stopped
 		}
+		addIntegrity(obj, *env.modified)
 		obj["ok"] = code == exitOK
 		obj["exit"] = code
 		if msg != "" {
