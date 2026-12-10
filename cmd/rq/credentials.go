@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"github.com/RubensCordeiro/rq/internal/fsx"
 	"io/fs"
 	"net/url"
 	"os"
@@ -49,25 +50,5 @@ func writeCredentials(dir string, creds map[string]credential) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, credentialsFile+".tmp*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(append(data, '\n')); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), filepath.Join(dir, credentialsFile))
+	return fsx.WriteAtomic(filepath.Join(dir, credentialsFile), append(data, '\n'), 0o600)
 }

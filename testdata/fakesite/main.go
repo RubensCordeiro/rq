@@ -1,11 +1,15 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
+	"sync"
 )
 
 const goodToken = "test-token"
@@ -28,6 +32,45 @@ func newKitsHandler(catalog []byte, kitsDir string) http.Handler {
 			return
 		}
 		fmt.Fprint(w, `{"player":{"email_address":"fixture@example.com"},"token":{"label":"laptop"}}`)
+	})
+	var mu sync.Mutex
+	seen := map[[32]byte]bool{}
+	mux.HandleFunc("POST /api/v1/results", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Header.Get("Authorization") != "Bearer "+goodToken {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"error":"unauthorized"}`)
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, 8<<20))
+		var file struct {
+			Challenge string `json:"challenge"`
+			Status    string `json:"status"`
+		}
+		if err != nil || json.Unmarshal(body, &file) != nil || file.Challenge == "" || file.Status == "" {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			fmt.Fprint(w, `{"error":"the body is not a results file"}`)
+			return
+		}
+		hash := sha256.Sum256(body)
+		mu.Lock()
+		duplicate := seen[hash]
+		seen[hash] = true
+		attempt := len(seen)
+		mu.Unlock()
+		state, awarded := "in_progress", 0
+		if file.Status == "pass" {
+			state, awarded = "cleared", 110
+		}
+		reply := map[string]any{
+			"attempt_id": attempt,
+			"duplicate":  duplicate,
+			"status":     file.Status,
+			"quest":      map[string]any{"id": file.Challenge, "state": state},
+			"xp":         map[string]any{"awarded": awarded, "total": awarded},
+			"debriefs":   []any{},
+		}
+		json.NewEncoder(w).Encode(reply)
 	})
 	return mux
 }

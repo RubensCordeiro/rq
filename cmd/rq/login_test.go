@@ -306,3 +306,7 @@ func TestUserinfoInTheServerURLIsNeverPrinted(t *testing.T) {
 func (f *fakeAPI) FetchCatalog(context.Context, string) (catalogReply, error) {
 	return catalogReply{}, nil
 }
+
+func (f *fakeAPI) SubmitResult(context.Context, string, []byte) (submitReply, error) {
+	return submitReply{}, nil
+}

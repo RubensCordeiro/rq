@@ -63,10 +63,11 @@ func (e Env) Progress() io.Writer {
 }
 
 type Args struct {
-	Pos   []string
-	Token string
-	All   bool
-	Lang  string
+	Pos      []string
+	Token    string
+	All      bool
+	Lang     string
+	NoSubmit bool
 
 	WaitTimeout int
 	WaitSet     bool
