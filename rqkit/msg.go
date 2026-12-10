@@ -81,4 +81,10 @@ var (
 	MsgExecUnreachable    = builtinMsg("rq.exec.unreachable")
 	MsgExecHostkey        = builtinMsg("rq.error.exec_hostkey")
 	MsgExecAuth           = builtinMsg("rq.error.exec_auth")
+
+	MsgFilesMissing        = builtinMsg("rq.files.missing")
+	MsgFilesSectionMissing = builtinMsg("rq.files.section_missing")
+	MsgFilesOutsideRepo    = builtinMsg("rq.files.outside_repo")
+	MsgFilesNotAFile       = builtinMsg("rq.files.not_a_file")
+	MsgFilesTooLarge       = builtinMsg("rq.files.too_large")
 )

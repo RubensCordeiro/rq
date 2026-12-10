@@ -1,0 +1,6 @@
+id: filesdemo
+challenge_version: 1.0.0
+kind: challenge
+channels: [files]
+stages:
+  - id: S1
