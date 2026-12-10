@@ -56,7 +56,10 @@ func (c *CLI) output(ctx context.Context, args ...string) (string, error) {
 	return out.String(), nil
 }
 
-const projectLabel = "com.docker.compose.project="
+const (
+	ProjectLabel = "com.docker.compose.project"
+	projectLabel = ProjectLabel + "="
+)
 
 func (c *CLI) DiskUsage(ctx context.Context) (map[string]int64, error) {
 	out, err := c.output(ctx, "system", "df", "-v", "--format", "{{json .}}")

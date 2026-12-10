@@ -125,6 +125,11 @@ func (f *Fake) Logs(_ context.Context, p stack.Project, service string, _ int) (
 	return f.LogsOf[service], nil
 }
 
+func (f *Fake) ContainerLogs(_ context.Context, container string, _ int) (string, error) {
+	f.record(Call{Method: "ContainerLogs", Container: container})
+	return f.LogsOf[container], nil
+}
+
 func (f *Fake) Version(context.Context) (stack.EngineInfo, error) {
 	f.record(Call{Method: "Version"})
 	return f.Info, f.VersionErr

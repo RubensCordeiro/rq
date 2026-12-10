@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/RubensCordeiro/rq/internal/facts"
 	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/internal/stack"
 )
@@ -37,6 +38,7 @@ type Env struct {
 	FreeDisk func(dir string) (int64, error)
 	LookPath func(name string) (string, error)
 	Registry string
+	Probes   facts.Registry
 
 	After       func(d time.Duration) <-chan time.Time
 	ResetBudget time.Duration
