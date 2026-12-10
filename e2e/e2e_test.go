@@ -140,6 +140,11 @@ func TestStarterFailsAndReferenceSolutionPassesRealContainers(t *testing.T) {
 }
 
 func TestTesterImageHoldsOnlyTheTesterBinary(t *testing.T) {
+	holdsOnlyTheTester(t, image)
+}
+
+func holdsOnlyTheTester(t *testing.T, image string) {
+	t.Helper()
 	name := randomName(t)
 	if o, code := docker(t, ".", nil, "create", "--name", name, image); code != 0 {
 		t.Fatalf("create: %s", o)

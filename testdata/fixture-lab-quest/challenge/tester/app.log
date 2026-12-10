@@ -1,0 +1,30 @@
+2026-03-02T08:00:01Z INFO bakery service started
+2026-03-02T08:00:03Z INFO oven one reached 220 degrees
+2026-03-02T08:02:14Z INFO order 1001 received
+2026-03-02T08:03:40Z WARN flour stock is below ten bags
+2026-03-02T08:05:02Z INFO order 1002 received
+2026-03-02T08:07:19Z ERROR label printer did not answer
+2026-03-02T08:07:49Z INFO label printer answered again
+2026-03-02T08:11:00Z INFO order 1001 packed
+2026-03-02T08:12:33Z INFO order 1003 received
+2026-03-02T08:15:08Z WARN oven two is slow to heat
+2026-03-02T08:19:45Z INFO order 1002 packed
+2026-03-02T08:21:12Z ERROR payment for order 1003 was declined
+2026-03-02T08:24:00Z INFO order 1004 received
+2026-03-02T08:26:37Z INFO delivery van left with 2 orders
+2026-03-02T08:30:05Z WARN fridge door open for 90 seconds
+2026-03-02T08:31:10Z INFO fridge door closed
+2026-03-02T08:33:48Z INFO order 1005 received
+2026-03-02T08:36:22Z INFO no error found in the morning stock count
+2026-03-02T08:40:17Z ERROR scale on bench three lost power
+2026-03-02T08:42:59Z INFO scale on bench three is back
+2026-03-02T08:45:30Z INFO order 1004 packed
+2026-03-02T08:48:04Z WARN butter stock is below five boxes
+2026-03-02T08:52:41Z INFO order 1006 received
+2026-03-02T08:55:13Z INFO oven two reached 200 degrees
+2026-03-02T08:58:26Z INFO order 1005 packed
+2026-03-02T09:01:02Z ERROR could not save the delivery route
+2026-03-02T09:03:35Z INFO delivery route saved
+2026-03-02T09:07:50Z WARN order 1006 is waiting longer than usual
+2026-03-02T09:10:11Z INFO order 1006 packed
+2026-03-02T09:12:00Z INFO delivery van left with 3 orders

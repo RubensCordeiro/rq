@@ -1,0 +1,55 @@
+id: fixture/lab
+title: Fixture Lab
+size: S
+challenge_version: 1.0.0
+channels: [exec, files]
+brief_template: guided
+stages:
+  - id: S1
+    name: It runs
+    title: It runs
+    kind: gate
+    ask: The team needs a small command called logsum that they can run from /work.
+    decision_points:
+      - {id: S1.DP1, part: what, ask: "Where does the command live and what is it called?"}
+      - {id: S1.DP2, part: settings, ask: "Which interpreter runs it and what permission does the file need?"}
+      - {id: S1.DP3, part: behaviour, ask: "What does --help print and what exit code does it give?"}
+  - id: S2
+    name: It counts
+    title: It counts
+    kind: gate
+    ask: logsum reads log lines and says how many lines each level has.
+    decision_points:
+      - {id: S2.DP1, part: what, ask: "Which levels does it count and in which order does it print them?"}
+      - {id: S2.DP2, part: behaviour, ask: "Where does it read from when no file is given?"}
+      - {id: S2.DP3, part: failure, ask: "What does it print when the input is empty?"}
+  - id: S3
+    name: It reads from the peer
+    title: It reads from the peer
+    kind: gate
+    ask: The team's log lives on another machine, so logsum must read it from a web address.
+    decision_points:
+      - {id: S3.DP1, part: settings, ask: "Which option takes the address and what form does it have?"}
+      - {id: S3.DP2, part: reach, ask: "How does the box find the other machine, by name or by address?"}
+      - {id: S3.DP3, part: failure, ask: "What exit code and message does it give when nobody answers, and how long does it wait?"}
+  - id: S4
+    name: It fails clearly
+    title: It fails clearly
+    kind: gate
+    ask: When something is wrong logsum must say so in one plain line and stop.
+    decision_points:
+      - {id: S4.DP1, part: failure, ask: "Which exit code means a bad file?"}
+      - {id: S4.DP2, part: failure, ask: "Where does the message go, and what does it name?"}
+      - {id: S4.DP3, part: behaviour, ask: "What does it print on the normal output when it fails?"}
+  - id: S5
+    name: It writes a report
+    title: It writes a report
+    kind: gate
+    ask: The team wants the counts saved as a report they can read later.
+    decision_points:
+      - {id: S5.DP1, part: settings, ask: "Which option writes the report and what is the file called?"}
+      - {id: S5.DP2, part: what, ask: "Which headings does the report have?"}
+      - {id: S5.DP3, part: behaviour, ask: "What happens to an old report when the command runs again?"}
+anti_cheat: [AC1]
+extensions:
+  - {id: X1, title: "It filters by level"}
