@@ -31,6 +31,7 @@ type RunOpts struct {
 	Args    []string
 	Env     map[string]string
 	Mounts  []string
+	User    string
 	Stdout  io.Writer
 	Stderr  io.Writer
 }

@@ -277,3 +277,79 @@ func TestDependabotProposesActionUpdatesWeekly(t *testing.T) {
 		t.Fatalf("dependabot.yml: %s", text)
 	}
 }
+
+func TestE2EMatrixListsTheFourRunnerLabelsAndKeepsRunningWhenOneFails(t *testing.T) {
+	text := workflows(t)["e2e.yml"]
+	if !regexp.MustCompile(`(?m)^      fail-fast: false$`).MatchString(text) {
+		t.Error("e2e.yml: fail-fast must be false")
+	}
+	matrix := regexp.MustCompile(`(?m)^        os: \[(.*)\]$`).FindStringSubmatch(text)
+	if matrix == nil {
+		t.Fatal("e2e.yml: no os matrix found")
+	}
+	got := strings.Join(strings.Fields(strings.ReplaceAll(matrix[1], ",", " ")), " ")
+	if want := "ubuntu-24.04 ubuntu-24.04-arm ubuntu-26.04 ubuntu-26.04-arm"; got != want {
+		t.Errorf("e2e.yml: matrix is %q, want %q", got, want)
+	}
+	if !strings.Contains(text, "runs-on: ${{ matrix.os }}") {
+		t.Error("e2e.yml: runs-on must use matrix.os")
+	}
+}
+
+func TestE2ERunsOnPullRequestPushToMainAndByHand(t *testing.T) {
+	text := workflows(t)["e2e.yml"]
+	for _, want := range []string{"\n  pull_request:\n", "branches: [main]", "\n  workflow_dispatch:\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("e2e.yml is missing %q", want)
+		}
+	}
+}
+
+func TestE2EBuildsTheFixtureImageBeforeRunningTheDockerTests(t *testing.T) {
+	text := workflows(t)["e2e.yml"]
+	image := strings.Index(text, "run: make fixture-image")
+	docker := strings.Index(text, "make check-docker")
+	if image < 0 || docker < 0 || image > docker {
+		t.Fatalf("want make fixture-image before make check-docker, got %d and %d", image, docker)
+	}
+}
+
+func TestE2ELogsTheTestRunWithPipefailAndUploadsItOnlyOnFailureForThreeDays(t *testing.T) {
+	text := workflows(t)["e2e.yml"]
+	step := regexp.MustCompile(`(?s)- name: [^\n]*\n(?:\s+[^\n-][^\n]*\n)*?\s+run: make check-docker[^\n]*\| tee`)
+	if !step.MatchString(text) {
+		t.Fatal("e2e.yml: make check-docker must be piped to tee")
+	}
+	if !regexp.MustCompile(`(?s)shell: bash\n\s+run: make check-docker[^\n]*\| tee`).MatchString(text) {
+		t.Error("e2e.yml: the tee step must set shell: bash so pipefail is on")
+	}
+	upload := regexp.MustCompile(`(?s)- name: [^\n]*\n\s+if: failure\(\)\n\s+uses: actions/upload-artifact@[0-9a-f]{40}.*?retention-days: 3\n`)
+	if !upload.MatchString(text) {
+		t.Error("e2e.yml: want an upload-artifact step with if: failure() and retention-days: 3")
+	}
+	if strings.Count(text, "actions/upload-artifact@") != 1 {
+		t.Error("e2e.yml: want exactly one upload step")
+	}
+}
+
+func TestE2EWritesDockerAndComposeVersionsToTheJobSummary(t *testing.T) {
+	text := workflows(t)["e2e.yml"]
+	for _, want := range []string{"docker version", "docker compose version", "$GITHUB_STEP_SUMMARY"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("e2e.yml is missing %q", want)
+		}
+	}
+}
+
+func TestE2ELeftoverStepRunsAfterFailuresAndRemovesRqContainers(t *testing.T) {
+	text := workflows(t)["e2e.yml"]
+	step := regexp.MustCompile(`(?s)- name: [^\n]*\n\s+if: always\(\)\n(?:\s+shell: bash\n)?\s+run: \|\n(.*?)(?:\n      - |\z)`).FindStringSubmatch(text)
+	if step == nil {
+		t.Fatal("e2e.yml: no if: always() step found")
+	}
+	for _, want := range []string{"rq-test-", "rq-fixture-", "docker rm -f", "exit 1"} {
+		if !strings.Contains(step[1], want) {
+			t.Errorf("e2e.yml: the always() step is missing %q", want)
+		}
+	}
+}

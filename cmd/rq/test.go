@@ -216,6 +216,7 @@ func runStage(ctx context.Context, env Env, eng stack.Engine, q questStack, stag
 			"RQ_REPO":      "/repo",
 		},
 		Mounts: []string{ri.dir + ":/out", env.RepoDir + ":/repo:ro"},
+		User:   strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid()),
 		Stderr: &stderr,
 	})
 	timedOut := runCtx.Err() != nil && ctx.Err() == nil

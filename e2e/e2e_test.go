@@ -95,6 +95,9 @@ func runAgainst(t *testing.T, which, sourceDir string) {
 	copyFile(t, filepath.Join(sourceDir, "app.py"), filepath.Join(kit, "challenge", "starter", "app.py"))
 	project := randomName(t)
 	out := filepath.Join(kit, "out")
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	env := []string{"RQ_APP_PORT=" + freePort(t), "RQ_OUT_DIR=" + out}
 	t.Cleanup(func() {
 		docker(t, kit, env, "compose", "-p", project, "--profile", "app", "--profile", "test", "down", "-v", "--remove-orphans")
@@ -106,7 +109,7 @@ func runAgainst(t *testing.T, which, sourceDir string) {
 	got := map[string]string{}
 	for _, stage := range []string{"S1", "S2"} {
 		stageEnv := append(append([]string{}, env...), "RQ_STAGES="+stage)
-		o, code := docker(t, kit, stageEnv, "compose", "-p", project, "--profile", "test", "run", "--rm", "--no-deps", "-T", "test")
+		o, code := docker(t, kit, stageEnv, "compose", "-p", project, "--profile", "test", "run", "--rm", "--no-deps", "-T", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "test")
 		p, err := results.ReadPart(out)
 		if err != nil {
 			t.Fatalf("stage %s: no part.json (%v); compose run exited %d:\n%s", stage, err, code, o)

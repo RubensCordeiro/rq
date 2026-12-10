@@ -354,3 +354,22 @@ func TestStopFailureKeepsTheComposeOutput(t *testing.T) {
 		t.Fatalf("want a stop CommandError, got %v", err)
 	}
 }
+
+func TestRunPassesUserToComposeOnlyWhenSet(t *testing.T) {
+	for _, tc := range []struct {
+		user string
+		want []string
+	}{
+		{"1000:1001", []string{"--no-deps", "-T", "--user", "1000:1001", "test"}},
+		{"", []string{"--no-deps", "-T", "test"}},
+	} {
+		fake := stacktest.FakeDocker(t, map[string]stacktest.Reply{"compose_run": {}})
+		if _, err := stack.NewCLI(os.Environ(), nil).Run(context.Background(), project(t), stack.RunOpts{Service: "test", User: tc.user}); err != nil {
+			t.Fatal(err)
+		}
+		args := fake.Calls(t)[0].Args
+		if got := args[len(args)-len(tc.want):]; !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("user %q: run args\n got %q\nwant %q", tc.user, got, tc.want)
+		}
+	}
+}

@@ -1,0 +1,68 @@
+name: e2e
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, ubuntu-26.04, ubuntu-26.04-arm]
+    name: e2e (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            rqkit/go.sum
+      - name: Show Docker and Compose versions
+        shell: bash
+        run: |
+          {
+            echo "### ${{ matrix.os }}"
+            echo '```'
+            docker version
+            docker compose version
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Build the fixture image
+        run: make fixture-image
+      - name: Run the Docker end-to-end tests
+        shell: bash
+        run: make check-docker 2>&1 | tee "$RUNNER_TEMP/e2e.log"
+      - name: Fail when a container is left
+        if: always()
+        shell: bash
+        run: |
+          left=$(docker ps -a --format '{{.Names}}' | grep -E '^(rq-test-|rq-fixture-)' || true)
+          if [ -n "$left" ]; then
+            echo "containers left behind:"
+            echo "$left"
+            echo "$left" | xargs docker rm -f
+            exit 1
+          fi
+      - name: Upload the log of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-log-${{ matrix.os }}
+          path: ${{ runner.temp }}/e2e.log
+          if-no-files-found: ignore
+          retention-days: 3

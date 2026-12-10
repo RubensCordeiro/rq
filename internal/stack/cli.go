@@ -101,6 +101,9 @@ func (c *CLI) Run(ctx context.Context, p Project, o RunOpts) (int, error) {
 	for _, m := range o.Mounts {
 		rest = append(rest, "-v", m)
 	}
+	if o.User != "" {
+		rest = append(rest, "--user", o.User)
+	}
 	rest = append(rest, o.Service)
 	rest = append(rest, o.Args...)
 	args, dir, err := composeArgs(p, "run", rest...)
