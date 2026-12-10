@@ -31,7 +31,7 @@ func newFakeSite(t *testing.T, goodToken string) *fakeSite {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"player":{"email_address":"fixture@example.com"},"token":{"label":"laptop"}}`))
+		_, _ = w.Write([]byte(`{"player":{"email_address":"fixture@example.com"},"token":{"label":"laptop"}}`))
 	}))
 	t.Cleanup(f.Close)
 	return f
@@ -113,7 +113,7 @@ func TestLoginAgainstAClosedPortExitsThreeWithTheBinPlayHint(t *testing.T) {
 		t.Fatal(err)
 	}
 	url := "http://" + l.Addr().String()
-	l.Close()
+	_ = l.Close()
 	h := newHarness(t)
 	if code := h.run("login", "--token", "good", "--server", url); code != 3 {
 		t.Fatalf("exit %d", code)

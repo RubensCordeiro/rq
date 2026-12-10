@@ -34,11 +34,11 @@ func newResultsSite(t *testing.T) *resultsSite {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Header.Get("Authorization") != "Bearer good" {
 			w.WriteHeader(http.StatusUnauthorized)
-			io.WriteString(w, `{"error":"unauthorized"}`)
+			_, _ = io.WriteString(w, `{"error":"unauthorized"}`)
 			return
 		}
 		if r.URL.Path == "/api/v1/me" {
-			io.WriteString(w, `{"player":{"email_address":"fixture@example.com"},"token":{"label":"laptop"}}`)
+			_, _ = io.WriteString(w, `{"player":{"email_address":"fixture@example.com"},"token":{"label":"laptop"}}`)
 			return
 		}
 		body, _ := io.ReadAll(r.Body)
@@ -50,7 +50,7 @@ func newResultsSite(t *testing.T) *resultsSite {
 		s.mu.Unlock()
 		code, reply := respond(n, body)
 		w.WriteHeader(code)
-		io.WriteString(w, reply)
+		_, _ = io.WriteString(w, reply)
 	}))
 	t.Cleanup(s.Close)
 	return s

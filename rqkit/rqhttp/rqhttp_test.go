@@ -54,7 +54,7 @@ func TestExpectOnTheRightStatusPassesAndResponseHasItsParts(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Demo", "yes")
 		w.WriteHeader(201)
-		w.Write([]byte("hello"))
+		_, _ = w.Write([]byte("hello"))
 	}))
 	defer srv.Close()
 	var r *rqhttp.Response
@@ -75,7 +75,7 @@ func TestAClosedPortFailsWithRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	url := "http://" + l.Addr().String()
-	l.Close()
+	_ = l.Close()
 	code, got := runCheck(t, url, "http", time.Second, func(t *rqkit.T) {
 		rqhttp.App(t).Get("/health")
 	})
@@ -90,7 +90,7 @@ func TestAClosedPortFailsWithRefused(t *testing.T) {
 func TestAConnectionResetFailsWithRefused(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, _, _ := w.(http.Hijacker).Hijack()
-		c.Close()
+		_ = c.Close()
 	}))
 	defer srv.Close()
 	_, got := runCheck(t, srv.URL, "http", time.Second, func(t *rqkit.T) {
@@ -124,7 +124,7 @@ func TestAServerThatSleepsPastTheDeadlineFailsWithTimeout(t *testing.T) {
 
 func TestInvalidJSONFailsWithBadJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("not json"))
+		_, _ = w.Write([]byte("not json"))
 	}))
 	defer srv.Close()
 	code, got := runCheck(t, srv.URL, "http", time.Second, func(t *rqkit.T) {
@@ -141,7 +141,7 @@ func TestInvalidJSONFailsWithBadJSON(t *testing.T) {
 
 func TestJSONFillsTheValueWhenTheBodyIsValid(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"n": 7}`))
+		_, _ = w.Write([]byte(`{"n": 7}`))
 	}))
 	defer srv.Close()
 	var v struct{ N int }

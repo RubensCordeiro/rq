@@ -80,7 +80,7 @@ func TestPanicEndsAsErrorWritesThePartAndExitsTwo(t *testing.T) {
 	r := rqkit.Requirement{ID: "S1.R1", Title: "x", Check: func(t *rqkit.T) {
 		t.Detail("before the crash")
 		var m map[string]int
-		m["a"] = 1
+		m["a"] = 1 //nolint:staticcheck // the nil map write is the crash under test
 	}}
 	var code int
 	var p results.Part

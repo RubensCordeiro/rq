@@ -18,7 +18,7 @@ func main() {
 			Requirements: []rqkit.Requirement{
 				{ID: "S1.R1", Title: "the check crashes", Check: func(t *rqkit.T) {
 					var m map[string]int
-					m["boom"] = 1
+					m["boom"] = 1 //nolint:staticcheck // the nil map write is the crash this example shows
 				}},
 			},
 		}},

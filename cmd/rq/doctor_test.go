@@ -182,7 +182,7 @@ func TestDoctorWithTheCatalogDownAndDockerFineExitsThreeWithTheBinPlayHint(t *te
 		t.Fatal(err)
 	}
 	addr := "http://" + l.Addr().String()
-	l.Close()
+	_ = l.Close()
 	h := newHarness(t)
 	h.env.Engine = goodEngine()
 	if code := h.run("doctor", "--server", addr); code != 3 {
@@ -271,7 +271,7 @@ func TestDoctorWithTheRealAdapterTalksToAFakeSiteAndAFakeDocker(t *testing.T) {
 		switch r.URL.Path {
 		case "/kits/catalog.json":
 			catalogHits.Add(1)
-			w.Write([]byte(`{"schema":1,"sequence":1,"generated_at":"2026-12-09T14:03:11Z","entries":[]}`))
+			_, _ = w.Write([]byte(`{"schema":1,"sequence":1,"generated_at":"2026-12-09T14:03:11Z","entries":[]}`))
 		case "/api/v1/me":
 			meHits.Add(1)
 			http.Error(w, "no", http.StatusUnauthorized)

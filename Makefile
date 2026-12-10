@@ -4,13 +4,17 @@ TESTER := $(FIXTURE)/challenge/tester
 IMAGE := rq-fixture-hello-counter-tester:local
 BUILD := .build/fixture-tester
 
+.PHONY: install-golangci-lint
+install-golangci-lint:
+	@scripts/install-golangci-lint.sh
+
 .PHONY: check
 check:
 	@unformatted=$$(gofmt -l .); \
 	if [ -n "$$unformatted" ]; then echo "gofmt needed:"; echo "$$unformatted"; exit 1; fi
 	@for m in $(MODULES); do \
 		echo "== $$m"; \
-		(cd $$m && go vet ./... && go test -race ./... && go mod verify) || exit 1; \
+		(cd $$m && go vet ./... && $(CURDIR)/scripts/lint-go.sh . && go test -race ./... && go mod verify) || exit 1; \
 	done
 	@echo "check: ok"
 

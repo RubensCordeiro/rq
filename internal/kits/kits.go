@@ -127,7 +127,7 @@ func Install(ctx context.Context, o Options) (Result, error) {
 	if err := os.RemoveAll(staging); err != nil {
 		return Result{}, newError(Fault, "cannot clear %s: %v", staging, err)
 	}
-	defer os.RemoveAll(stagingRoot)
+	defer func() { _ = os.RemoveAll(stagingRoot) }()
 	if err := os.MkdirAll(staging, 0o755); err != nil {
 		return Result{}, newError(Fault, "cannot make %s: %v", staging, err)
 	}
@@ -189,7 +189,7 @@ func fetch(ctx context.Context, client *http.Client, kitURL string, kit catalog.
 		if matches(final, kit) == nil {
 			return final, nil
 		}
-		os.Remove(final)
+		_ = os.Remove(final)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", newError(Fault, "cannot make %s: %v", dir, err)
@@ -198,8 +198,8 @@ func fetch(ctx context.Context, client *http.Client, kitURL string, kit catalog.
 	if err != nil {
 		return "", newError(Fault, "cannot write in %s: %v", dir, err)
 	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	defer func() { _ = tmp.Close() }()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, kitURL, nil)
 	if err != nil {
@@ -212,7 +212,7 @@ func fetch(ctx context.Context, client *http.Client, kitURL string, kit catalog.
 		}
 		return "", &Error{Kind: Offline, Msg: fmt.Sprintf("cannot download %s: %v", kitURL, errors.Unwrap(err)), Err: err}
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	switch {
 	case resp.StatusCode >= 300 && resp.StatusCode < 400:
 		return "", newError(Integrity, "refusing a redirect from %s", kitURL)
@@ -260,7 +260,7 @@ func matches(file string, kit catalog.Kit) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	n, sum, err := hashCopy(io.Discard, f)
 	if err != nil {
 		return err
@@ -276,7 +276,7 @@ func unpack(archive, dest string, maxBytes int64) error {
 	if err != nil {
 		return newError(Fault, "cannot open %s: %v", archive, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	zr, err := zstd.NewReader(f, zstd.WithDecoderConcurrency(1))
 	if err != nil {
 		return newError(Integrity, "the kit is not a zstd file: %v", err)
@@ -372,7 +372,7 @@ func writeFile(full string, r io.Reader, hdr *tar.Header) error {
 		return newError(Integrity, "the kit has a path that clashes with another: %s", hdr.Name)
 	}
 	if _, err := io.CopyN(out, r, hdr.Size); err != nil {
-		out.Close()
+		_ = out.Close()
 		return newError(Integrity, "the kit archive is damaged: %v", err)
 	}
 	if err := out.Close(); err != nil {
@@ -444,11 +444,11 @@ func apply(o Options, kit catalog.Kit, folder, staging, target string) (Result, 
 	manifestPath := filepath.Join(o.RepoDir, ".rq", "manifest.json")
 	oldManifest, manifestErr := os.ReadFile(manifestPath)
 	rollback := func(err error) (Result, error) {
-		os.RemoveAll(target)
+		_ = os.RemoveAll(target)
 		if manifestErr == nil {
-			fsx.WriteAtomic(manifestPath, oldManifest, 0o644)
+			_ = fsx.WriteAtomic(manifestPath, oldManifest, 0o644)
 		} else {
-			os.Remove(manifestPath)
+			_ = os.Remove(manifestPath)
 		}
 		return Result{}, err
 	}

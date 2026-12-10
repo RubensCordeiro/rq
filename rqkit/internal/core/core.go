@@ -81,10 +81,9 @@ func readEnv(env map[string]string) runEnv {
 var severity = map[results.Status]int{results.Pass: 0, results.Fail: 1, results.Error: 2}
 
 type outcome struct {
-	status  results.Status
-	msg     Message
-	params  P
-	stopped bool
+	status results.Status
+	msg    Message
+	params P
 }
 
 type T struct {

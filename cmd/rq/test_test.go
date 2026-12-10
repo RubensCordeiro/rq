@@ -177,7 +177,7 @@ func TestAnUnreadablePartIsAnError(t *testing.T) {
 func TestAMissingTesterImageExitsTwoWithTheMakeHint(t *testing.T) {
 	h, _, eng := testQuest(t)
 	eng.RunFunc = func(o stack.RunOpts) (int, error) {
-		o.Stderr.Write([]byte("Error response from daemon: No such image: rq-fixture-hello-counter-tester:local\n"))
+		_, _ = o.Stderr.Write([]byte("Error response from daemon: No such image: rq-fixture-hello-counter-tester:local\n"))
 		return 1, nil
 	}
 

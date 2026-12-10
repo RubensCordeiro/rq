@@ -33,12 +33,12 @@ func buildKit(t *testing.T, files map[string]string) ([]byte, catalog.Kit) {
 		if !ok {
 			continue
 		}
-		tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(body)), Format: tar.FormatPAX})
-		tw.Write([]byte(body))
+		_ = tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(body)), Format: tar.FormatPAX})
+		_, _ = tw.Write([]byte(body))
 		unpacked += int64(len(body))
 	}
-	tw.Close()
-	zw.Close()
+	_ = tw.Close()
+	_ = zw.Close()
 	sum := sha256.Sum256(raw.Bytes())
 	return raw.Bytes(), catalog.Kit{SHA256: hex.EncodeToString(sum[:]), Size: int64(raw.Len()), UnpackedBytes: unpacked}
 }
@@ -68,11 +68,11 @@ func newQuestSite(t *testing.T) *questSite {
 	}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /kits/catalog.json", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(s.cat)
+		_ = json.NewEncoder(w).Encode(s.cat)
 	})
 	mux.HandleFunc("GET /kits/files/", func(w http.ResponseWriter, r *http.Request) {
 		s.kitHits.Add(1)
-		w.Write(s.archive)
+		_, _ = w.Write(s.archive)
 	})
 	s.Server = httptest.NewServer(mux)
 	t.Cleanup(s.Close)
@@ -96,7 +96,7 @@ func questHarness(t *testing.T, s *questSite) (*harness, string) {
 func tree(t *testing.T, root string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
+	_ = filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() || strings.HasSuffix(p, filepath.Join(".rq", "lock")) {
 			return nil
 		}
@@ -217,7 +217,7 @@ func TestASecondQuestStartExitsOneWithAlreadyStarted(t *testing.T) {
 
 func TestACatalogKitsBaseURLOnAnotherHostIsRefused(t *testing.T) {
 	s := newQuestSite(t)
-	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write(s.archive) }))
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(s.archive) }))
 	defer other.Close()
 	s.cat.KitsBaseURL = other.URL + "/files/"
 	h, repo := questHarness(t, s)
