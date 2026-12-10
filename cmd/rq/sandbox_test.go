@@ -178,7 +178,7 @@ func TestEveryDockerCallPassesTheProjectTheFileAndAProfile(t *testing.T) {
 	file := filepath.Join(repo, "quests", "fixture-hello-counter", "compose.yml")
 	var composeCalls int
 	for _, c := range fake.Calls(t) {
-		if len(c.Args) == 0 || c.Args[0] != "compose" || c.Args[1] == "version" {
+		if len(c.Args) == 0 || c.Args[0] != "compose" || c.Args[1] == "version" || c.Args[1] == "ls" {
 			continue
 		}
 		composeCalls++

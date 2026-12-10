@@ -100,7 +100,7 @@ func runSandbox(ctx context.Context, env Env, args Args) (Report, error) {
 		return Report{Text: "Sandbox is down.", Fields: q.fields("")}, nil
 	}
 	warnLowMemory(ctx, env, eng, q.quest)
-	if err := eng.Up(ctx, q.profiles(), stack.UpOpts{WaitTimeout: q.waitTime}); err != nil {
+	if err := newStack(env, eng, q).Up(ctx, q.profiles(), stack.UpOpts{WaitTimeout: q.waitTime}); err != nil {
 		return Report{}, err
 	}
 	return Report{Text: "Sandbox is up.", Fields: q.fields("")}, nil
@@ -129,6 +129,9 @@ func runStart(ctx context.Context, env Env, args Args) (Report, error) {
 		return Report{}, err
 	}
 	warnLowMemory(ctx, env, eng, q.quest)
+	if err := newStack(env, eng, q).MakeRoom(ctx, q.project.Name); err != nil {
+		return Report{}, err
+	}
 	if len(q.sandbox) > 0 {
 		fmt.Fprintln(env.Progress(), "Starting the Sandbox...")
 		if err := eng.Up(ctx, q.profiles(), stack.UpOpts{WaitTimeout: q.waitTime}); err != nil {
@@ -158,7 +161,7 @@ func labUp(ctx context.Context, env Env, q questStack) (Report, error) {
 		return Report{}, err
 	}
 	warnLowMemory(ctx, env, eng, q.quest)
-	s := stack.NewStack(eng, env.Repo, q.quest)
+	s := newStack(env, eng, q)
 	var wait time.Duration
 	if q.waitSet {
 		wait = q.waitTime
@@ -174,6 +177,18 @@ func labUp(ctx context.Context, env Env, q questStack) (Report, error) {
 	}
 	fields := map[string]any{"project": q.project.Name, "machines": machines, "known_hosts": s.KnownHostsFile()}
 	return Report{Text: strings.Join(lines, "\n"), Fields: fields}, nil
+}
+
+func newStack(env Env, eng stack.Engine, q questStack) stack.Stack {
+	s := stack.NewStack(eng, env.Repo, q.quest)
+	s.Removed = func(project string) {
+		*env.stopped = append(*env.stopped, project)
+		fmt.Fprintf(env.Progress(), "Removed the containers of %s to make room. Its volumes are kept.\n", project)
+	}
+	if env.ResetBudget > 0 {
+		s.ResetBudget = env.ResetBudget
+	}
+	return s
 }
 
 func readyEngine(ctx context.Context, env Env) (stack.Engine, error) {

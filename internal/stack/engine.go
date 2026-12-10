@@ -10,6 +10,7 @@ type Engine interface {
 	Up(ctx context.Context, p Project, o UpOpts) error
 	Down(ctx context.Context, p Project, volumes bool) error
 	Stop(ctx context.Context, p Project, services ...string) error
+	RemoveProject(ctx context.Context, name string) error
 	Run(ctx context.Context, p Project, o RunOpts) (exit int, err error)
 	Ps(ctx context.Context, p Project) ([]Container, error)
 	Logs(ctx context.Context, p Project, service string, lines int) (string, error)

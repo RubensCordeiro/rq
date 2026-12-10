@@ -86,6 +86,11 @@ func (f *Fake) Stop(_ context.Context, p stack.Project, services ...string) erro
 	return f.StopErr
 }
 
+func (f *Fake) RemoveProject(_ context.Context, name string) error {
+	f.record(Call{Method: "RemoveProject", Project: stack.Project{Name: name}})
+	return f.DownErr
+}
+
 func (f *Fake) Run(ctx context.Context, p stack.Project, o stack.RunOpts) (int, error) {
 	f.record(Call{Method: "Run", Project: p, Run: o})
 	if f.RunHangs {

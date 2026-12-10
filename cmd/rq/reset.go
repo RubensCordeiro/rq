@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-
-	"github.com/RubensCordeiro/rq/internal/stack"
 )
 
 const resetWarning = "Reset recreates the lab machines: everything inside them is lost and open rq box shells will close."
@@ -50,9 +48,9 @@ func labReset(ctx context.Context, env Env, q questStack, args Args) (Report, er
 		return Report{}, err
 	}
 	warnLowMemory(ctx, env, eng, q.quest)
-	s := stack.NewStack(eng, env.Repo, q.quest)
-	if env.ResetBudget > 0 {
-		s.ResetBudget = env.ResetBudget
+	s := newStack(env, eng, q)
+	if err := s.MakeRoom(ctx, q.project.Name); err != nil {
+		return Report{}, err
 	}
 	if err := s.Reset(ctx, q.profiles()); err != nil {
 		return Report{}, err

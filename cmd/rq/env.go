@@ -50,6 +50,7 @@ type Env struct {
 	JSON           bool
 	Verbose        bool
 	NoColor        bool
+	stopped        *[]string
 }
 
 func (e Env) engine() stack.Engine {

@@ -14,10 +14,7 @@ type labRun struct {
 }
 
 func startLab(ctx context.Context, env Env, eng stack.Engine, q questStack) (*labRun, error) {
-	l := &labRun{stack: stack.NewStack(eng, env.Repo, q.quest)}
-	if env.ResetBudget > 0 {
-		l.stack.ResetBudget = env.ResetBudget
-	}
+	l := &labRun{stack: newStack(env, eng, q)}
 	ready, none, err := l.stack.Running(ctx, q.profiles())
 	if err != nil || ready {
 		return l, err
