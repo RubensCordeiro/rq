@@ -15,6 +15,10 @@ type Engine interface {
 	Version(ctx context.Context) (EngineInfo, error)
 	Host(ctx context.Context) (HostInfo, error)
 	DiskUsage(ctx context.Context) (map[string]int64, error)
+	Exec(ctx context.Context, container string, o ExecOpts) (exit int, err error)
+	Network(ctx context.Context, op NetOp, network, container string) error
+	Inspect(ctx context.Context, container string) (ContainerInfo, error)
+	Projects(ctx context.Context) ([]ProjectInfo, error)
 }
 
 type Project struct {
@@ -24,8 +28,9 @@ type Project struct {
 }
 
 type UpOpts struct {
-	Services    []string
-	WaitTimeout time.Duration
+	Services      []string
+	WaitTimeout   time.Duration
+	ForceRecreate bool
 }
 
 type RunOpts struct {
@@ -36,6 +41,37 @@ type RunOpts struct {
 	User    string
 	Stdout  io.Writer
 	Stderr  io.Writer
+}
+
+type ExecOpts struct {
+	User    string
+	Workdir string
+	Cmd     []string
+	Stdin   io.Reader
+	TTY     bool
+	Stdout  io.Writer
+	Stderr  io.Writer
+}
+
+type NetOp string
+
+const (
+	NetConnect    NetOp = "connect"
+	NetDisconnect NetOp = "disconnect"
+)
+
+type ContainerInfo struct {
+	Image     string            `json:"image"`
+	State     string            `json:"state"`
+	OOMKilled bool              `json:"oomKilled"`
+	Health    string            `json:"health"`
+	Labels    map[string]string `json:"labels"`
+}
+
+type ProjectInfo struct {
+	Name   string
+	Status string
+	Files  []string
 }
 
 type Container struct {

@@ -1,0 +1,1 @@
+{"image":"sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0","state":"running","oomKilled":false,"health":"healthy","labels":{"com.docker.compose.project":"rq-test-9a127b9e","com.docker.compose.service":"app","rq.e2e":"sleeper"}}

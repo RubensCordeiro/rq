@@ -28,9 +28,10 @@ type Reply struct {
 }
 
 type DockerCall struct {
-	Args []string
-	Dir  string
-	Env  map[string]string
+	Args  []string
+	Dir   string
+	Env   map[string]string
+	Stdin string
 }
 
 type FakeDockerBin struct {
@@ -45,8 +46,9 @@ n=$(( $(ls "$d/calls" | wc -l) + 1 ))
   env | grep -E '^(DOCKER_HOST|DOCKER_CONTEXT|COMPOSE_FILE|COMPOSE_PROJECT_NAME|COMPOSE_PROFILES)=' | sed 's/^/env\t/'
   for a in "$@"; do printf 'arg\t%s\n' "$a"; done
 } > "$d/calls/$n"
+[ "$1" = exec ] && case " $* " in *' -i '*) cat > "$d/stdin/$n" ;; esac
 key=$1
-case $1 in context|system) key="${1}_$2" ;; esac
+case $1 in context|system|network) key="${1}_$2" ;; esac
 [ "$*" = 'info --format {{json .}}' ] && key=info_json
 if [ "$1" = compose ]; then
   shift
@@ -68,7 +70,7 @@ exit 0
 func FakeDocker(t testing.TB, replies map[string]Reply) *FakeDockerBin {
 	t.Helper()
 	dir := t.TempDir()
-	for _, sub := range []string{"calls", "replies"} {
+	for _, sub := range []string{"calls", "replies", "stdin"} {
 		if err := os.Mkdir(filepath.Join(dir, sub), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -125,6 +127,11 @@ func (f *FakeDockerBin) Calls(t testing.TB) []DockerCall {
 				c.Args = append(c.Args, val)
 			}
 		}
+		in, err := os.ReadFile(filepath.Join(f.dir, "stdin", strconv.Itoa(i+1)))
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		c.Stdin = string(in)
 		out[i] = c
 	}
 	return out
