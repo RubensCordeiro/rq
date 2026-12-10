@@ -31,16 +31,18 @@ const (
 
 	msgEveryStagePassed = "Every Stage has passed. Run rq test --all for the whole Gate."
 	msgDebriefsLater    = "Debrief links arrive when the result is sent."
+	msgResetSkipped     = "Reset skipped (--no-reset). This run cannot clear the Quest."
 )
 
 var testCommand = command{
 	name:      "test",
-	summary:   "run the current Stage in the Tester (rq test [N | X<n> | --all])",
+	summary:   "run the current Stage in the Tester (rq test [N | X<n> | --all] [--no-reset])",
 	needsRepo: true,
 	needsLock: true,
 	flags: func(fs *flag.FlagSet, a *Args) {
 		fs.BoolVar(&a.NoSubmit, "no-submit", false, "")
 		fs.BoolVar(&a.All, "all", false, "")
+		fs.BoolVar(&a.NoReset, "no-reset", false, "")
 		fs.Bool("no-quality", false, "")
 	},
 	run: runTest,
@@ -140,6 +142,7 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		started: env.Now(),
 		budget:  man.RunBudget(),
 		speed:   1,
+		noReset: args.NoReset,
 	}
 	if ri.dir, err = env.Repo.NewRunDir(ri.nonce); err != nil {
 		return Report{}, err
@@ -147,12 +150,16 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 
 	header := fmt.Sprintf("Quest %s, challenge_version %s, Stages %s, run %s", man.ID, man.ChallengeVersion, strings.Join(stages, ", "), ri.nonce[:8])
 	fmt.Fprintln(env.Progress(), header)
+	if ri.noReset {
+		fmt.Fprintln(env.Progress(), msgResetSkipped)
+	}
 
 	var lab *labRun
 	if len(q.machines) > 0 {
 		if lab, err = startLab(ctx, env, eng, q); err != nil {
 			return Report{}, err
 		}
+		lab.keep = ri.noReset
 	} else if len(q.sandbox) > 0 {
 		fmt.Fprintln(env.Progress(), "Starting the Sandbox...")
 		if err := eng.Up(ctx, q.profiles(), stack.UpOpts{WaitTimeout: q.waitTime}); err != nil {
@@ -182,8 +189,11 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 
 	var outcomes []stageOutcome
 	briefMissing := []string{}
-	run := func(id string) (bool, error) {
-		if slices.Contains(gate, id) {
+	run := func(ids ...string) (bool, error) {
+		for _, id := range ids {
+			if !slices.Contains(gate, id) {
+				continue
+			}
 			missing, err := env.Repo.KeepFirstBrief(q.quest, id, templates[id])
 			if err != nil {
 				fmt.Fprintf(env.Stderr, "Warning: cannot keep the first Brief of %s: %v\n", id, err)
@@ -193,17 +203,25 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 				fmt.Fprintf(env.Progress(), "No Brief for %s yet. Write challenge/briefs/%s.md first, or carry on.\n", id, id)
 			}
 		}
-		o, err := runStage(ctx, env, eng, q, id, ri, lab)
+		o, err := runStage(ctx, env, eng, q, ids, ri, lab)
 		if err != nil {
 			return false, err
 		}
-		outcomes = append(outcomes, o)
 		ri.budget = max(0, ri.budget-time.Duration(o.part.Meta.DurationMs)*time.Millisecond)
-		return o.passed(), nil
+		passed := true
+		for _, o := range o.perStage(ids) {
+			outcomes = append(outcomes, o)
+			passed = passed && o.passed()
+		}
+		return passed, nil
+	}
+	starts := slices.Collect(slices.Chunk(stages, 1))
+	if ri.noReset {
+		starts = [][]string{stages}
 	}
 	passed := true
-	for _, stage := range stages {
-		if passed, err = run(stage); err != nil {
+	for _, ids := range starts {
+		if passed, err = run(ids...); err != nil {
 			return Report{}, err
 		}
 		if !passed {
@@ -225,6 +243,9 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 
 	parts := make([]results.Part, 0, len(outcomes))
 	for _, o := range outcomes {
+		if o.sharesPart {
+			continue
+		}
 		if o.kind == outcomeStage {
 			parts = append(parts, o.part)
 			continue
@@ -254,6 +275,7 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		StartedAt:    ri.started.UTC().Format(time.RFC3339),
 		Gate:         slices.Concat(gate, man.AntiCheat),
 		Describe:     skipped,
+		Partial:      ri.noReset,
 	})
 	if err != nil {
 		return Report{}, fault(fmt.Errorf("cannot join the parts: %w", err))
@@ -269,6 +291,9 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	status := file.Status
 	if extension != "" {
 		status = extensionStatus(outcomes[0], file.Status)
+		if ri.noReset && status == results.Pass {
+			status = results.Partial
+		}
 	}
 	if err := recordRun(env.Repo, ri, outcomes, status); err != nil {
 		return Report{}, err
@@ -283,6 +308,7 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	}
 	report.Fields["brief_missing"] = briefMissing
 	report.Fields["debriefs"] = []string{}
+	report.Fields["reset"] = !ri.noReset
 	if lab != nil {
 		report.Fields["machines"] = machineFields(q.machines)
 		if len(lab.oom) > 0 {
@@ -323,7 +349,8 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	return report, nil
 }
 
-func runStage(ctx context.Context, env Env, eng stack.Engine, q questStack, stage string, ri runInfo, lab *labRun) (stageOutcome, error) {
+func runStage(ctx context.Context, env Env, eng stack.Engine, q questStack, ids []string, ri runInfo, lab *labRun) (stageOutcome, error) {
+	stage := ids[0]
 	stageDir := filepath.Join(ri.dir, stage)
 	if err := os.MkdirAll(stageDir, 0o755); err != nil {
 		return stageOutcome{}, &ExitError{Code: exitFault, Msg: fmt.Sprintf("cannot create %s: %v", stageDir, err), Err: err}
@@ -333,16 +360,16 @@ func runStage(ctx context.Context, env Env, eng stack.Engine, q questStack, stag
 	if lab != nil {
 		setup, err = lab.prepare(ctx, env, q, stage)
 	} else {
-		setup, err = restartApp(ctx, env, eng, q, stage)
+		setup, err = startApp(ctx, env, eng, q, stage, ri.noReset)
 	}
 	if err != nil {
 		return stageOutcome{}, err
 	}
 
-	fmt.Fprintf(env.Progress(), "Running Stage %s...\n", stage)
+	fmt.Fprintf(env.Progress(), "Running Stage %s...\n", strings.Join(ids, ", "))
 	var stderr bytes.Buffer
 	testerEnv := map[string]string{
-		"RQ_STAGES":       stage,
+		"RQ_STAGES":       strings.Join(ids, ","),
 		"RQ_SEED":         ri.seed,
 		"RQ_NONCE":        ri.nonce,
 		"RQ_OUT":          "/out/" + stage,
@@ -351,7 +378,8 @@ func runStage(ctx context.Context, env Env, eng stack.Engine, q questStack, stag
 		"RQ_REPO":         "/repo",
 	}
 	maps.Copy(testerEnv, setup.env)
-	hardStop := ri.man.StageBudget() + hardStopGrace
+	stageBudget := ri.man.StageBudget()
+	hardStop := max(stageBudget, min(time.Duration(len(ids))*stageBudget, ri.budget)) + hardStopGrace
 	exit, overTime, err := runTester(ctx, env, eng, setup.project, stack.RunOpts{
 		Service: "test",
 		Name:    testerPrefix + ri.nonce,
@@ -367,7 +395,7 @@ func runStage(ctx context.Context, env Env, eng stack.Engine, q questStack, stag
 	if overTime {
 		o = stageOutcome{kind: outcomeKilled, code: codeStageKilled, cause: fmt.Sprintf("the Tester was killed after %s", hardStop)}
 	} else {
-		o = judge(stage, stageDir, exit, stderr.String())
+		o = judge(ids, stageDir, exit, stderr.String())
 	}
 	o.id = stage
 	if lab != nil {
@@ -386,11 +414,13 @@ type testerSetup struct {
 	image   string
 }
 
-func restartApp(ctx context.Context, env Env, eng stack.Engine, q questStack, stage string) (testerSetup, error) {
-	fmt.Fprintf(env.Progress(), "Restarting your app for Stage %s...\n", stage)
+func startApp(ctx context.Context, env Env, eng stack.Engine, q questStack, stage string, noReset bool) (testerSetup, error) {
 	appProject := q.profiles("app")
-	if err := eng.Stop(ctx, appProject, "app"); err != nil {
-		return testerSetup{}, err
+	if !noReset {
+		fmt.Fprintf(env.Progress(), "Restarting your app for Stage %s...\n", stage)
+		if err := eng.Stop(ctx, appProject, "app"); err != nil {
+			return testerSetup{}, err
+		}
 	}
 	if err := eng.Up(ctx, appProject, stack.UpOpts{Services: []string{"app"}, WaitTimeout: appReadyWait}); err != nil {
 		return testerSetup{}, &ExitError{Code: exitPlayer, Msg: fmt.Sprintf("your app did not turn healthy: %v", err), Err: err}
@@ -421,14 +451,32 @@ type runInfo struct {
 	started time.Time
 	budget  time.Duration
 	speed   float64
+	noReset bool
 }
 
 type stageOutcome struct {
-	id    string
-	kind  outcomeKind
-	part  results.Part
-	code  string
-	cause string
+	id         string
+	kind       outcomeKind
+	part       results.Part
+	sharesPart bool
+	code       string
+	cause      string
+}
+
+// One Tester start may check several Stages. It stops at the first failed one, so the part may lack the later ones.
+func (o stageOutcome) perStage(ids []string) []stageOutcome {
+	out := []stageOutcome{o}
+	if o.kind != outcomeStage {
+		return out
+	}
+	for _, id := range ids[1:] {
+		if _, ok := findStage(o.part, id); ok {
+			next := o
+			next.id, next.sharesPart = id, true
+			out = append(out, next)
+		}
+	}
+	return out
 }
 
 func (o stageOutcome) stage() results.PartStage {
@@ -482,7 +530,7 @@ func testerError(code, cause string) stageOutcome {
 	return stageOutcome{kind: outcomeTesterError, code: code, cause: cause}
 }
 
-func judge(stage, stageDir string, exit int, stderr string) stageOutcome {
+func judge(ids []string, stageDir string, exit int, stderr string) stageOutcome {
 	part, err := results.ReadPart(stageDir)
 	if err != nil {
 		if exit != 0 && missingImage(stderr) {
@@ -498,10 +546,12 @@ func judge(stage, stageDir string, exit int, stderr string) stageOutcome {
 	if w, ok := want[part.Status]; !ok || w != exit {
 		return testerError("rq.error.tester_panic", fmt.Sprintf("Tester exit %d but part.json says %q%s", exit, part.Status, logTail(stderr)))
 	}
-	if _, ok := findStage(part, stage); ok {
-		return stageOutcome{kind: outcomeStage, part: part}
+	for i, id := range ids {
+		if _, ok := findStage(part, id); !ok && (i == 0 || part.Status == results.Pass) {
+			return testerError("rq.error.tester_panic", fmt.Sprintf("part.json has no Stage %s (Tester exit %d)%s", id, exit, logTail(stderr)))
+		}
 	}
-	return testerError("rq.error.tester_panic", fmt.Sprintf("part.json has no Stage %s (Tester exit %d)%s", stage, exit, logTail(stderr)))
+	return stageOutcome{kind: outcomeStage, part: part}
 }
 
 func missingImage(stderr string) bool {

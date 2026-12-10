@@ -12,6 +12,7 @@ import (
 type labRun struct {
 	stack  stack.Stack
 	justUp bool
+	keep   bool
 	oom    []oomJSON
 }
 
@@ -60,12 +61,14 @@ func startLab(ctx context.Context, env Env, eng stack.Engine, q questStack) (*la
 }
 
 func (l *labRun) prepare(ctx context.Context, env Env, q questStack, stage string) (testerSetup, error) {
-	if l.justUp {
+	switch {
+	case l.keep:
+	case l.justUp:
 		l.justUp = false
 		if err := l.stack.Offline(ctx, q.profiles()); err != nil {
 			return testerSetup{}, err
 		}
-	} else {
+	default:
 		fmt.Fprintf(env.Progress(), "Resetting the lab for Stage %s...\n", stage)
 		if err := l.stack.Reset(ctx, q.profiles()); err != nil {
 			return testerSetup{}, err
