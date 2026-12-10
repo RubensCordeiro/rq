@@ -178,20 +178,23 @@ func Render(c Catalog, code string, params map[string]any, locale string) (strin
 
 func Validate(f File, c Catalog) []error {
 	var errs []error
-	groups := [][]Stage{f.IntegrityChecks, f.Stages, f.AntiCheat, f.Extensions}
-	for _, g := range groups {
-		for _, s := range g {
+	check := func(stages []Stage, validate func(Requirement, Catalog) error) {
+		for _, s := range stages {
 			for _, r := range s.Requirements {
-				if err := validateRequirement(r, c); err != nil {
+				if err := validate(r, c); err != nil {
 					errs = append(errs, fmt.Errorf("requirement %s: %w", r.ID, err))
 				}
 			}
 		}
 	}
+	check(f.IntegrityChecks, validateRequirement)
+	check(f.Stages, validateRequirement)
+	check(f.AntiCheat, validateCode)
+	check(f.Extensions, validateRequirement)
 	return errs
 }
 
-func validateRequirement(r Requirement, c Catalog) error {
+func validateCode(r Requirement, c Catalog) error {
 	if r.Status == Pass {
 		if r.Code != "" {
 			return fmt.Errorf("passes but carries the code %q", r.Code)
@@ -201,10 +204,17 @@ func validateRequirement(r Requirement, c Catalog) error {
 	if r.Code == "" {
 		return fmt.Errorf("status %s has no code", r.Status)
 	}
-	e, ok := c.lookup(r.Code)
-	if !ok {
+	if _, ok := c.lookup(r.Code); !ok {
 		return fmt.Errorf("code %q is not in the catalog", r.Code)
 	}
+	return nil
+}
+
+func validateRequirement(r Requirement, c Catalog) error {
+	if err := validateCode(r, c); err != nil || r.Status == Pass {
+		return err
+	}
+	e, _ := c.lookup(r.Code)
 	segs, err := ParseTemplate(e.EN)
 	if err != nil {
 		return fmt.Errorf("code %q: %w", r.Code, err)

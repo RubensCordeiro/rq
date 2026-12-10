@@ -1,0 +1,8 @@
+id: acdemo
+challenge_version: 1.0.0
+kind: challenge
+channels: []
+stages: []
+anti_cheat: [AC1]
+extensions:
+  - {id: X1, title: "A little more"}

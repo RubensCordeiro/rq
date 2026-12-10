@@ -7,11 +7,13 @@ import (
 	"math/rand/v2"
 	"os"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/RubensCordeiro/rq/rqkit/manifest"
 	"github.com/RubensCordeiro/rq/rqkit/results"
 )
 
@@ -56,13 +58,15 @@ type Builtins struct {
 }
 
 type Config struct {
-	Manifest []byte
-	Stages   []Stage
-	Messages []Message
-	Builtins Builtins
-	Env      map[string]string
-	Args     []string
-	Grace    time.Duration
+	Manifest   []byte
+	Stages     []Stage
+	AntiCheat  []Stage
+	Extensions []Stage
+	Messages   []Message
+	Builtins   Builtins
+	Env        map[string]string
+	Args       []string
+	Grace      time.Duration
 }
 
 type runEnv struct {
@@ -279,8 +283,15 @@ func newPart(env runEnv, m Manifest) results.Part {
 
 func writePart(env runEnv, m Manifest, s results.Status, stages []results.PartStage, durationMs int64) int {
 	part := newPart(env, m)
-	if stages != nil {
-		part.Stages = stages
+	for _, ps := range stages {
+		switch {
+		case slices.Contains(m.AntiCheat, ps.ID):
+			part.AntiCheat = append(part.AntiCheat, withoutHints(ps))
+		case slices.ContainsFunc(m.Extensions, func(x manifest.Extension) bool { return x.ID == ps.ID }):
+			part.Extensions = append(part.Extensions, ps)
+		default:
+			part.Stages = append(part.Stages, ps)
+		}
 	}
 	part.Status = s
 	part.Meta.DurationMs = durationMs
@@ -296,14 +307,22 @@ func writePart(env runEnv, m Manifest, s results.Status, stages []results.PartSt
 	return 2
 }
 
+func withoutHints(s results.PartStage) results.PartStage {
+	s.Title = ""
+	for i := range s.Requirements {
+		s.Requirements[i].Title, s.Requirements[i].Tip, s.Requirements[i].Detail = "", "", nil
+	}
+	return s
+}
+
 func runStages(cfg Config, env runEnv, m Manifest) int {
 	finish := func(s results.Status, stages []results.PartStage) int {
 		return writePart(env, m, s, stages, checkTime(stages))
 	}
 
-	ids := env.stages
+	ids := expandAntiCheat(env.stages, cfg.AntiCheat)
 	byID := map[string]Stage{}
-	for _, s := range cfg.Stages {
+	for _, s := range slices.Concat(cfg.Stages, cfg.AntiCheat, cfg.Extensions) {
 		byID[s.ID] = s
 	}
 	if len(ids) == 0 {
@@ -329,6 +348,20 @@ func runStages(cfg Config, env runEnv, m Manifest) int {
 		}
 	}
 	return finish(status, stages)
+}
+
+func expandAntiCheat(ids []string, antiCheat []Stage) []string {
+	var out []string
+	for _, id := range ids {
+		if id != "AC" || len(antiCheat) == 0 {
+			out = append(out, id)
+			continue
+		}
+		for _, s := range antiCheat {
+			out = append(out, s.ID)
+		}
+	}
+	return out
 }
 
 func runStage(cfg Config, env runEnv, m Manifest, sc *scope, s Stage, runLeft *time.Duration) (results.PartStage, results.Status) {

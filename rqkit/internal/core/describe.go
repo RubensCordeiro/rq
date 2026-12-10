@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/RubensCordeiro/rq/rqkit/results"
 )
@@ -23,18 +24,29 @@ type describedStage struct {
 type description struct {
 	RunBudgetMs int64            `json:"run_budget_ms"`
 	Stages      []describedStage `json:"stages"`
+	AntiCheat   []describedStage `json:"anti_cheat"`
+	Extensions  []describedStage `json:"extensions"`
 }
 
 func describe(cfg Config, m Manifest) description {
-	d := description{RunBudgetMs: runBudget(m).Milliseconds(), Stages: []describedStage{}}
-	for _, s := range cfg.Stages {
+	return description{
+		RunBudgetMs: runBudget(m).Milliseconds(),
+		Stages:      describeStages(m, cfg.Stages),
+		AntiCheat:   describeStages(m, cfg.AntiCheat),
+		Extensions:  describeStages(m, cfg.Extensions),
+	}
+}
+
+func describeStages(m Manifest, stages []Stage) []describedStage {
+	out := []describedStage{}
+	for _, s := range stages {
 		ds := describedStage{ID: s.ID, Title: s.Title, BudgetMs: stageBudget(m, s).Milliseconds(), Requirements: []describedRequirement{}}
 		for _, r := range s.Requirements {
 			ds.Requirements = append(ds.Requirements, describedRequirement{ID: r.ID, Title: r.Title, TimeoutMs: timeoutOf(r).Milliseconds()})
 		}
-		d.Stages = append(d.Stages, ds)
+		out = append(out, ds)
 	}
-	return d
+	return out
 }
 
 func catalogOf(cfg Config, m Manifest) results.Catalog {
@@ -42,7 +54,7 @@ func catalogOf(cfg Config, m Manifest) results.Catalog {
 	for _, msg := range cfg.Messages {
 		c.Messages[msg.Code()] = msg.Entry()
 	}
-	for _, s := range cfg.Stages {
+	for _, s := range slices.Concat(cfg.Stages, cfg.Extensions) {
 		c.Titles[s.ID] = s.Title
 		for _, r := range s.Requirements {
 			c.Titles[r.ID] = r.Title
