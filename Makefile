@@ -3,6 +3,10 @@ FIXTURE := testdata/fixture-quest
 TESTER := $(FIXTURE)/challenge/tester
 IMAGE := rq-fixture-hello-counter-tester:local
 BUILD := .build/fixture-tester
+LAB := testdata/fixture-lab-quest
+LAB_TESTER := $(LAB)/challenge/tester
+LAB_IMAGE := rq-fixture-lab-tester:local
+LAB_BUILD := .build/fixture-lab-tester
 
 .PHONY: install-golangci-lint
 install-golangci-lint:
@@ -16,7 +20,15 @@ check:
 		echo "== $$m"; \
 		(cd $$m && go vet ./... && $(CURDIR)/scripts/lint-go.sh . && go test -race ./... && go mod verify) || exit 1; \
 	done
+	@echo "== $(LAB_TESTER)"
+	@go vet ./$(LAB_TESTER) && scripts/lint-go.sh $(LAB_TESTER) && go test -race ./$(LAB_TESTER)
 	@echo "check: ok"
+
+.PHONY: fixture-lab-catalog
+fixture-lab-catalog:
+	cp $(LAB)/challenge/challenge.yml $(LAB_TESTER)/challenge.yml
+	cp $(LAB)/sandbox/seed/app.log $(LAB_TESTER)/app.log
+	go run ./$(LAB_TESTER) catalog > $(LAB_TESTER)/messages.en.json
 
 .PHONY: fixture-catalog
 fixture-catalog:
@@ -31,6 +43,14 @@ fixture-image:
 	@docker build -q -t $(IMAGE) $(BUILD) >/dev/null
 	@echo "built $(IMAGE)"
 
+.PHONY: fixture-lab-tester-image
+fixture-lab-tester-image:
+	@mkdir -p $(LAB_BUILD)
+	@CGO_ENABLED=0 GOOS=linux GOARCH=$$(go env GOARCH) go build -trimpath -o $(LAB_BUILD)/tester ./$(LAB_TESTER)
+	@cp $(LAB_TESTER)/Dockerfile $(LAB_BUILD)/Dockerfile
+	@docker build -q -t $(LAB_IMAGE) $(LAB_BUILD) >/dev/null
+	@echo "built $(LAB_IMAGE)"
+
 .PHONY: box-image
 box-image:
 	@. lab/box/versions.env && docker build -q --platform linux/$$(go env GOARCH) --build-arg SNAPSHOT=$$SNAPSHOT -t rq-box:local lab/box >/dev/null
@@ -42,6 +62,6 @@ fixture-lab-images: box-image
 	@echo "built rq-fixture-lab-datasrv:local"
 
 .PHONY: check-docker
-check-docker: fixture-image fixture-lab-images
+check-docker: fixture-image fixture-lab-images fixture-lab-tester-image
 	@go test -tags e2e -count=1 ./e2e/... ./internal/stack/...
 	@echo "check-docker: ok"

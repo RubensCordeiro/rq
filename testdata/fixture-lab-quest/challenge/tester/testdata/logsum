@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+import os
+import sys
+import time
+
+BUG = ""
+
+LEVELS = ["ERROR", "INFO", "WARN"]
+
+
+def count(text):
+    lines = text.splitlines()
+    if BUG == "drops_last_line":
+        lines = text.split("\n")[:-1]
+    n = {level: sum(1 for line in lines if line.split(" ")[1:2] == [level]) for level in LEVELS}
+    if BUG == "error_anywhere":
+        n["ERROR"] = sum(1 for line in lines if "error" in line.lower())
+    if BUG == "upper_error_anywhere":
+        n["ERROR"] = sum(1 for line in lines if "ERROR" in line)
+    return n
+
+
+def fail(message, name):
+    if BUG == "message_without_name":
+        name = ""
+    print(message, name, file=sys.stdout if BUG == "message_on_stdout" else sys.stderr)
+    if BUG == "two_line_message":
+        print("see --help", file=sys.stderr)
+
+
+def cached(name, block):
+    cache = os.path.join(os.path.dirname(sys.argv[0]), "cache-" + os.path.basename(name))
+    if not os.path.exists(cache):
+        with open(cache, "w") as f:
+            f.write(block)
+    with open(cache) as f:
+        return f.read()
+
+
+def write_report(block):
+    if BUG == "no_report":
+        return
+    if BUG == "fixed_report":
+        block = "ERROR 1\nINFO 2\nWARN 3\n"
+    old = ""
+    if BUG == "prepends_report" and os.path.exists("REPORT.md"):
+        with open("REPORT.md") as f:
+            old = f.read()
+    notes = "" if BUG == "no_notes" else "\n## Notes\n\nNothing to add.\n"
+    with open("REPORT.md", "a" if BUG == "appends_report" else "w") as f:
+        title = "# my report" if BUG == "no_title" else "# logsum report"
+        heading = "### Counts" if BUG == "counts_as_h3" else "## Counts"
+        f.write(title + "\n\n" + heading + "\n\n```\n" + block + "```\n" + notes + old)
+
+
+def main(args):
+    if BUG == "does_nothing":
+        return 0
+    if args == ["--help"]:
+        print("logsum counts log lines" if BUG == "no_usage" else "usage: logsum [--report] [--url URL] [--level LEVEL] [FILE]")
+        return 0
+    level = None
+    if args[:1] == ["--level"]:
+        level, args = args[1], args[2:]
+    report = args[:1] == ["--report"]
+    if report:
+        args = args[1:]
+    if args[:1] == ["--url"]:
+        if args[1] != "http://datasrv:8080/app.log":
+            if BUG == "waits_for_the_address":
+                time.sleep(7)
+            fail("logsum: cannot reach", args[1])
+            return 1 if BUG == "unreachable_exits_1" else 3
+        with open(os.path.join(os.path.dirname(sys.argv[0]), "peer.log")) as f:
+            text = f.read()
+    elif args:
+        try:
+            with open(args[0]) as f:
+                text = f.read()
+            if BUG == "wrong_for_files":
+                text += "\n- ERROR one too many"
+        except FileNotFoundError:
+            fail("logsum: no such file:", args[0])
+            return 1 if BUG == "missing_file_exits_1" else 2
+    else:
+        text = sys.stdin.read()
+    if BUG == "loops_on_empty" and not text:
+        # Not forever: the test's SSH server cannot kill grandchildren.
+        time.sleep(15)
+    if BUG == "silent_on_empty" and not text:
+        return 0
+    if BUG == "slow_on_big_input" and len(text) > 100_000:
+        time.sleep(3.2)
+    block = "".join("%s %d\n" % item for item in count(text).items())
+    if BUG == "caches_by_file_name" and args:
+        block = cached(args[-1], block)
+    if level and BUG != "ignores_level":
+        block = "%s %d\n" % (level, count(text)[level])
+    if BUG == "reversed_order":
+        block = "".join(reversed(block.splitlines(True)))
+    if BUG == "prints_a_total":
+        block += "TOTAL %d\n" % sum(count(text).values())
+    if report:
+        write_report(block)
+    else:
+        print(block, end="")
+    return 0
+
+
+sys.exit(main(sys.argv[1:]))
