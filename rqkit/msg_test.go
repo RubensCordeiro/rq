@@ -102,6 +102,9 @@ func TestBuiltinMessagesExistAndRender(t *testing.T) {
 		{rqkit.MsgTesterTimeout, "rq.error.tester_timeout", map[string]any{"req": "S1.R1"}},
 		{rqkit.MsgTesterPanic, "rq.error.tester_panic", map[string]any{"req": "S1.R1"}},
 		{rqkit.MsgChannelUndeclared, "rq.error.channel_undeclared", map[string]any{"channel": "sql"}},
+		{rqkit.MsgExecUnreachable, "rq.exec.unreachable", map[string]any{"machine": "box"}},
+		{rqkit.MsgExecHostkey, "rq.error.exec_hostkey", map[string]any{"machine": "box"}},
+		{rqkit.MsgExecAuth, "rq.error.exec_auth", map[string]any{"machine": "box"}},
 	}
 	for _, c := range cases {
 		if c.m.Code() != c.code {
