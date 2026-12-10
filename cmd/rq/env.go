@@ -29,6 +29,7 @@ type Env struct {
 	Pid       int
 	Sleep     func(ctx context.Context, d time.Duration) error
 	Jitter    func() float64
+	StdinTTY  bool
 	StdoutTTY bool
 	Build     Build
 
@@ -94,6 +95,7 @@ type Args struct {
 	All      bool
 	Lang     string
 	NoSubmit bool
+	As       string
 
 	WaitTimeout int
 	WaitSet     bool

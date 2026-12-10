@@ -22,7 +22,7 @@ type command struct {
 	run       func(ctx context.Context, env Env, args Args) (Report, error)
 }
 
-var commands = []command{versionCommand, initCommand, loginCommand, logoutCommand, doctorCommand, questCommand, sandboxCommand, startCommand, testCommand, submitCommand}
+var commands = []command{versionCommand, initCommand, loginCommand, logoutCommand, doctorCommand, questCommand, sandboxCommand, startCommand, boxCommand, testCommand, submitCommand}
 
 type globals struct {
 	server  string

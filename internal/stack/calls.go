@@ -34,7 +34,11 @@ func (c *CLI) Exec(ctx context.Context, container string, o ExecOpts) (int, erro
 		stderr = io.Discard
 	}
 	head := &headWriter{}
-	exit, err := c.execInput(ctx, "", nil, args, o.Stdin, stdout, io.MultiWriter(stderr, head))
+	// An interactive shell needs the real stderr file, so Docker's own errors cannot be captured here.
+	if !o.TTY {
+		stderr = io.MultiWriter(stderr, head)
+	}
+	exit, err := c.execInput(ctx, "", nil, args, o.Stdin, stdout, stderr)
 	if err != nil {
 		return 0, err
 	}
