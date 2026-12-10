@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -86,20 +87,39 @@ func questStart(ctx context.Context, env Env, name, lang string) (Report, error)
 	if err != nil {
 		return Report{}, kitsError(err)
 	}
+	man, err := env.Repo.QuestFolder(entry.Slug).Challenge()
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return Report{}, err
+	}
 
 	var text strings.Builder
 	fmt.Fprintf(&text, "Started %s in quests/%s/\n", entry.Slug, res.Folder)
 	written := make([]string, 0, len(res.Files))
+	briefs := []string{}
+	briefDir := "quests/" + res.Folder + "/challenge/briefs/"
 	for _, f := range res.Files {
 		written = append(written, f.Path)
+		if strings.HasPrefix(f.Path, briefDir) {
+			briefs = append(briefs, f.Path)
+		}
 		fmt.Fprintf(&text, "  wrote %s\n", f.Path)
 	}
-	text.WriteString("\nNext: read quests/" + res.Folder + "/challenge/SPEC.md, then run rq start and rq test.\n")
+	stages := man.StageIDs()
+	for _, id := range stages {
+		if !slices.Contains(briefs, briefDir+id+".md") {
+			fmt.Fprintf(env.Stderr, "No Brief template for %s in this kit.\n", id)
+		}
+	}
+	if len(stages) > 0 {
+		first := stages[0]
+		fmt.Fprintf(&text, "\nRead challenge/SPEC.md, write challenge/briefs/%s.md, then run rq test %s.\n", first, strings.TrimPrefix(first, "S"))
+	}
 	return Report{Text: text.String(), Fields: map[string]any{
 		"quest":             entry.Slug,
 		"kit_sha256":        res.KitSHA256,
 		"challenge_version": res.ChallengeVersion,
 		"written":           written,
+		"briefs":            briefs,
 		"replaced":          []string{},
 		"kept":              []string{},
 	}}, nil

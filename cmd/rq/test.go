@@ -17,6 +17,7 @@ import (
 
 	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/internal/stack"
+	"github.com/RubensCordeiro/rq/rqkit/manifest"
 	"github.com/RubensCordeiro/rq/rqkit/results"
 )
 
@@ -225,7 +226,7 @@ const (
 )
 
 type runInfo struct {
-	man     practice.Challenge
+	man     manifest.Manifest
 	gate    []string
 	nonce   string
 	seed    string
@@ -425,7 +426,7 @@ func (o stageOutcome) render(b *strings.Builder) stageJSON {
 	return out
 }
 
-func pickStages(m practice.Challenge, pos []string) ([]string, error) {
+func pickStages(m manifest.Manifest, pos []string) ([]string, error) {
 	if len(pos) == 0 {
 		ids := m.StageIDs()
 		if len(ids) == 0 {
@@ -440,7 +441,7 @@ func pickStages(m practice.Challenge, pos []string) ([]string, error) {
 	return []string{id}, nil
 }
 
-func pickStage(m practice.Challenge, arg string) (string, error) {
+func pickStage(m manifest.Manifest, arg string) (string, error) {
 	if sub := stageArg.FindStringSubmatch(arg); sub != nil {
 		id := "S" + sub[1]
 		for _, s := range m.Stages {
@@ -452,7 +453,7 @@ func pickStage(m practice.Challenge, arg string) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "no Stage %q. Stages:", arg)
 	for _, s := range m.Stages {
-		fmt.Fprintf(&b, "\n  %s  %s", s.ID, s.Name)
+		fmt.Fprintf(&b, "\n  %s  %s", s.ID, s.Title)
 	}
 	return "", playerError("%s", b.String())
 }

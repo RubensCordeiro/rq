@@ -7,10 +7,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -29,11 +31,8 @@ func buildKit(t *testing.T, files map[string]string) ([]byte, catalog.Kit) {
 	}
 	tw := tar.NewWriter(zw)
 	var unpacked int64
-	for _, name := range []string{"challenge/SPEC.md", "challenge/starter/app.py", "quest.yml", "versions.yml"} {
-		body, ok := files[name]
-		if !ok {
-			continue
-		}
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		body := files[name]
 		_ = tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(body)), Format: tar.FormatPAX})
 		_, _ = tw.Write([]byte(body))
 		unpacked += int64(len(body))
@@ -139,14 +138,14 @@ func TestQuestStartWithTheIdAndWithTheFolderNameGiveTheSameResult(t *testing.T) 
 	}
 }
 
-func TestQuestStartPrintsTheFilesAndTheNextStep(t *testing.T) {
+func TestQuestStartPrintsTheFiles(t *testing.T) {
 	s := newQuestSite(t)
 	h, _ := questHarness(t, s)
 	if code := h.run("quest", "start", "fixture/hello-counter"); code != 0 {
 		t.Fatalf("exit %d\n%s", code, h.stderr.String())
 	}
 	out := h.stdout.String()
-	for _, want := range []string{"quests/fixture-hello-counter/challenge/SPEC.md", "quests/fixture-hello-counter/challenge/starter/app.py", "rq start", "rq test"} {
+	for _, want := range []string{"quests/fixture-hello-counter/challenge/SPEC.md", "quests/fixture-hello-counter/challenge/starter/app.py"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
