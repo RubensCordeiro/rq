@@ -139,7 +139,7 @@ func questDiskCheck(ctx context.Context, env Env, engineUp bool) check {
 		started = env.Repo.Started()
 	}
 	if len(started) == 0 {
-		return newCheck(checkQuestDisk, statusInfo, "no Quest yet")
+		return newCheck(checkQuestDisk, statusInfo, noQuestYet)
 	}
 	if !engineUp {
 		return newCheck(checkQuestDisk, statusWarn, dockerSkipped)

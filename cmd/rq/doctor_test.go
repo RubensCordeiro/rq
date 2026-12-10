@@ -81,8 +81,8 @@ func TestDoctorWithEverythingFineExitsZero(t *testing.T) {
 		t.Fatalf("exit %d\n%s%s", code, h.stdout.String(), h.stderr.String())
 	}
 	lines := strings.Split(strings.TrimSpace(h.stdout.String()), "\n")
-	if len(lines) != 13 {
-		t.Fatalf("want 13 lines:\n%s", h.stdout.String())
+	if len(lines) != 14 {
+		t.Fatalf("want 14 lines:\n%s", h.stdout.String())
 	}
 	for _, l := range lines {
 		if !strings.HasPrefix(l, "ok ") && !strings.HasPrefix(l, "info ") {
@@ -250,7 +250,7 @@ func TestDoctorJSONListsTheChecksInOrder(t *testing.T) {
 	h.run("doctor", "--json", "--server", "http://localhost:3100")
 	ids, _ := checkIDs(t, h)
 	want := []string{"version", "server", "catalog", "login", "docker", "engine", "compose",
-		"resources", "disk", "cgroup", "engine_kind", "uv", "quest_disk"}
+		"resources", "disk", "cgroup", "engine_kind", "bind_mount", "uv", "quest_disk"}
 	if strings.Join(ids, ",") != strings.Join(want, ",") {
 		t.Fatalf("ids %v", ids)
 	}

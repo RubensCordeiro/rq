@@ -36,6 +36,7 @@ type Env struct {
 	Engine   stack.Engine
 	FreeDisk func(dir string) (int64, error)
 	LookPath func(name string) (string, error)
+	Registry string
 
 	After       func(d time.Duration) <-chan time.Time
 	ResetBudget time.Duration
