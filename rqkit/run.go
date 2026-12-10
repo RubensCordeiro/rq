@@ -16,9 +16,11 @@ type Requirement = core.Requirement
 type Stage = core.Stage
 
 type Tester struct {
-	Manifest []byte
-	Messages []Message
-	Stages   []Stage
+	Manifest   []byte
+	Messages   []Message
+	Stages     []Stage
+	AntiCheat  []Stage
+	Extensions []Stage
 }
 
 func Main(tt Tester) {
@@ -41,11 +43,13 @@ func config(tt Tester, env map[string]string, args []string) core.Config {
 		msgs[i] = m
 	}
 	return core.Config{
-		Manifest: tt.Manifest,
-		Stages:   tt.Stages,
-		Messages: msgs,
-		Env:      env,
-		Args:     args,
+		Manifest:   tt.Manifest,
+		Stages:     tt.Stages,
+		AntiCheat:  tt.AntiCheat,
+		Extensions: tt.Extensions,
+		Messages:   msgs,
+		Env:        env,
+		Args:       args,
 		Builtins: core.Builtins{
 			Timeout:           MsgTimeout,
 			TesterTimeout:     MsgTesterTimeout,

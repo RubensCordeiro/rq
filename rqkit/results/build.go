@@ -134,6 +134,7 @@ func Build(parts []Part, x Extra) (File, error) {
 			f.Integrity = p.Integrity
 		}
 	}
+	codeOnly(f.AntiCheat)
 	f.Status = topStatus(parts, f, x.Gate)
 	return f, nil
 }
@@ -148,6 +149,14 @@ func stripStages(in []PartStage) []Stage {
 		out = append(out, Stage{ID: s.ID, Status: s.Status, Requirements: reqs})
 	}
 	return out
+}
+
+func codeOnly(stages []Stage) {
+	for _, s := range stages {
+		for i := range s.Requirements {
+			s.Requirements[i].Params, s.Requirements[i].Message = nil, ""
+		}
+	}
 }
 
 func anyStatus(lists [][]Stage, want Status) bool {
@@ -168,18 +177,19 @@ func anyStatus(lists [][]Stage, want Status) bool {
 
 func topStatus(parts []Part, f File, gate []string) Status {
 	checked := [][]Stage{f.IntegrityChecks, f.Stages, f.AntiCheat}
-	partIs := func(want Status) bool {
-		for _, p := range parts {
-			if p.Status == want {
-				return true
-			}
+	var partError, partFail bool
+	for _, p := range parts {
+		// An Extension that fails or errors marks its whole part, so such a part is judged by its lists alone.
+		if len(p.Extensions) > 0 {
+			continue
 		}
-		return false
+		partError = partError || p.Status == Error
+		partFail = partFail || p.Status == Fail
 	}
-	if partIs(Error) || anyStatus(checked, Error) {
+	if partError || anyStatus(checked, Error) {
 		return Error
 	}
-	if f.Integrity != IntegrityOK || partIs(Fail) || anyStatus(checked, Fail) {
+	if f.Integrity != IntegrityOK || partFail || anyStatus(checked, Fail) {
 		return Fail
 	}
 	passed := map[string]bool{}

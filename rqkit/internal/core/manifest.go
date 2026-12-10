@@ -15,7 +15,11 @@ const (
 	MaxTimeout     = 30 * time.Second
 )
 
-var requirementID = regexp.MustCompile(`^S[0-9]+\.R[0-9]+$`)
+var (
+	requirementID          = regexp.MustCompile(`^S[0-9]+\.R[0-9]+$`)
+	antiCheatRequirementID = regexp.MustCompile(`^AC[0-9]+$`)
+	extensionRequirementID = regexp.MustCompile(`^X[0-9]+\.R[0-9]+$`)
+)
 
 type Manifest = manifest.Manifest
 
@@ -38,14 +42,32 @@ func timeoutOf(r Requirement) time.Duration {
 }
 
 func checkTester(cfg Config, m Manifest) []string {
+	var extensions []string
+	for _, x := range m.Extensions {
+		extensions = append(extensions, x.ID)
+	}
+	reqs := map[string]bool{}
+	problems := checkStages(cfg.Stages, m.StageIDs(), requirementID, "S1.R1", reqs)
+	problems = append(problems, checkStages(cfg.AntiCheat, m.AntiCheat, antiCheatRequirementID, "AC1", reqs)...)
+	problems = append(problems, checkStages(cfg.Extensions, extensions, extensionRequirementID, "X1.R1", reqs)...)
+	codes := map[string]bool{}
+	for _, msg := range cfg.Messages {
+		if codes[msg.Code()] {
+			problems = append(problems, fmt.Sprintf("two messages use the code %q", msg.Code()))
+		}
+		codes[msg.Code()] = true
+	}
+	return problems
+}
+
+func checkStages(stages []Stage, listed []string, requirementID *regexp.Regexp, example string, reqs map[string]bool) []string {
 	var problems []string
 	inManifest := map[string]bool{}
-	for _, s := range m.Stages {
-		inManifest[s.ID] = true
+	for _, id := range listed {
+		inManifest[id] = true
 	}
 	inCode := map[string]bool{}
-	reqs := map[string]bool{}
-	for _, s := range cfg.Stages {
+	for _, s := range stages {
 		if inCode[s.ID] {
 			problems = append(problems, fmt.Sprintf("Stage %s is in the code twice", s.ID))
 		}
@@ -55,7 +77,7 @@ func checkTester(cfg Config, m Manifest) []string {
 		}
 		for _, r := range s.Requirements {
 			if !requirementID.MatchString(r.ID) {
-				problems = append(problems, fmt.Sprintf("Requirement id %q must look like S1.R1", r.ID))
+				problems = append(problems, fmt.Sprintf("Requirement id %q must look like %s", r.ID, example))
 			}
 			if reqs[r.ID] {
 				problems = append(problems, fmt.Sprintf("Requirement %s is in the code twice", r.ID))
@@ -75,13 +97,6 @@ func checkTester(cfg Config, m Manifest) []string {
 	sort.Strings(missing)
 	for _, id := range missing {
 		problems = append(problems, fmt.Sprintf("Stage %s is in the manifest but not in the code", id))
-	}
-	codes := map[string]bool{}
-	for _, msg := range cfg.Messages {
-		if codes[msg.Code()] {
-			problems = append(problems, fmt.Sprintf("two messages use the code %q", msg.Code()))
-		}
-		codes[msg.Code()] = true
 	}
 	return problems
 }
