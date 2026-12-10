@@ -39,6 +39,8 @@ type Requirement struct {
 	ID      string
 	Title   string
 	Timeout time.Duration
+	Timing  bool
+	Soft    bool
 	Check   func(t *T)
 }
 
@@ -55,6 +57,8 @@ type Builtins struct {
 	TesterPanic       Message
 	ChannelUndeclared Message
 	NotRunBudget      Message
+	NotRunMachine     Message
+	MachineTooSlow    Message
 }
 
 type Config struct {
@@ -70,18 +74,23 @@ type Config struct {
 }
 
 type runEnv struct {
-	stages []string
-	seed   string
-	nonce  string
-	out    string
+	stages   []string
+	seed     string
+	nonce    string
+	out      string
+	speed    float64
+	speedErr error
 }
 
 func readEnv(env map[string]string) runEnv {
+	speed, speedErr := speedFactor(env)
 	return runEnv{
-		stages: splitIDs(env["RQ_STAGES"]),
-		seed:   env["RQ_SEED"],
-		nonce:  env["RQ_NONCE"],
-		out:    env["RQ_OUT"],
+		stages:   splitIDs(env["RQ_STAGES"]),
+		seed:     env["RQ_SEED"],
+		nonce:    env["RQ_NONCE"],
+		out:      env["RQ_OUT"],
+		speed:    speed,
+		speedErr: speedErr,
 	}
 }
 
@@ -101,6 +110,7 @@ type T struct {
 	builtins Builtins
 	env      map[string]string
 	limit    time.Duration
+	speed    float64
 	scope    *scope
 
 	mu        sync.Mutex
@@ -253,12 +263,14 @@ func Run(cfg Config) int {
 	switch sub {
 	case "":
 		return runStages(cfg, env, m)
+	case "calibrate":
+		return calibrate(env)
 	case "describe":
 		return printJSON(describe(cfg, m))
 	case "catalog":
 		return printJSON(catalogOf(cfg, m))
 	}
-	fmt.Fprintf(os.Stderr, "unknown subcommand %q: use describe or catalog\n", sub)
+	fmt.Fprintf(os.Stderr, "unknown subcommand %q: use calibrate, describe or catalog\n", sub)
 	return 2
 }
 
@@ -276,7 +288,7 @@ func newPart(env runEnv, m Manifest) results.Part {
 			Images:             map[string]string{},
 			Tools:              map[string]results.Tool{},
 			Fakes:              []results.Fake{},
-			MachineSpeedFactor: 1.0,
+			MachineSpeedFactor: env.speed,
 		},
 	}
 }
@@ -318,6 +330,11 @@ func withoutHints(s results.PartStage) results.PartStage {
 func runStages(cfg Config, env runEnv, m Manifest) int {
 	finish := func(s results.Status, stages []results.PartStage) int {
 		return writePart(env, m, s, stages, checkTime(stages))
+	}
+
+	if env.speedErr != nil {
+		fmt.Fprintln(os.Stderr, env.speedErr)
+		return finish(results.Error, nil)
 	}
 
 	ids := expandAntiCheat(env.stages, cfg.AntiCheat)
@@ -368,6 +385,15 @@ func runStage(cfg Config, env runEnv, m Manifest, sc *scope, s Stage, runLeft *t
 	ps := results.PartStage{ID: s.ID, Title: s.Title, Status: results.Pass, Requirements: []results.PartRequirement{}}
 	stageLeft := stageBudget(m, s)
 	for _, r := range s.Requirements {
+		if r.Timing && env.speed > maxSpeedFactor {
+			pr := tooSlow(cfg, r)
+			ps.Requirements = append(ps.Requirements, pr)
+			ps.Status = worse(ps.Status, pr.Status)
+			if pr.Status == results.Error {
+				break
+			}
+			continue
+		}
 		left := min(stageLeft, *runLeft)
 		if left <= 0 {
 			ps.Requirements = append(ps.Requirements, notRun(cfg, r))
@@ -375,7 +401,11 @@ func runStage(cfg Config, env runEnv, m Manifest, sc *scope, s Stage, runLeft *t
 			continue
 		}
 		begin := time.Now()
-		pr := runRequirement(cfg, env, m, sc, r, min(timeoutOf(r), left))
+		timeout := timeoutOf(r)
+		if r.Timing {
+			timeout = scaled(timeout, env.speed)
+		}
+		pr := runRequirement(cfg, env, m, sc, r, min(timeout, left))
 		used := time.Since(begin)
 		stageLeft -= used
 		*runLeft -= used
@@ -398,7 +428,7 @@ func worse(a, b results.Status) results.Status {
 func runRequirement(cfg Config, env runEnv, m Manifest, sc *scope, r Requirement, limit time.Duration) results.PartRequirement {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	t := &T{id: r.ID, ctx: ctx, manifest: m, builtins: cfg.Builtins, env: cfg.Env, limit: limit, scope: sc}
+	t := &T{id: r.ID, ctx: ctx, manifest: m, builtins: cfg.Builtins, env: cfg.Env, limit: limit, speed: env.speed, scope: sc}
 	begin := time.Now()
 	grace := cfg.Grace
 	if grace == 0 {

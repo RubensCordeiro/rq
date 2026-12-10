@@ -35,6 +35,8 @@ var builtin = []BuiltinMessage{
 	{"rq.files.too_large", "{file:id} is larger than {limit:bytes}"},
 	{"rq.not_run.earlier_stage", "not run: an earlier Stage failed"},
 	{"rq.not_run.budget", "not run: the time budget of the run was used up"},
+	{"rq.not_run.machine", "not run: this machine is too slow or busy for timing checks"},
+	{"rq.error.machine_too_slow", "this machine is too slow or busy for timing check {req:id}"},
 	{"rq.error.tester_timeout", "the Tester itself ran out of time in {req:id}"},
 	{"rq.error.tester_panic", "the Tester crashed in {req:id}"},
 	{"rq.error.channel_undeclared", "channel {channel:id} is not listed in the manifest"},
