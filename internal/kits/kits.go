@@ -391,6 +391,7 @@ func apply(o Options, kit catalog.Kit, quest practice.Quest, staging string) (Re
 	res := Result{Folder: quest.Folder, KitSHA256: kit.SHA256, ChallengeVersion: o.Entry.ChallengeVersion}
 	prefix := path.Join("quests", quest.Folder)
 	var managed []practice.ManifestFile
+	briefs := map[string]string{}
 	err := filepath.WalkDir(staging, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -398,14 +399,19 @@ func apply(o Options, kit catalog.Kit, quest practice.Quest, staging string) (Re
 		rel, _ := filepath.Rel(staging, p)
 		rel = filepath.ToSlash(rel)
 		f := File{Path: path.Join(prefix, rel), Owner: ownerOf(rel)}
-		if f.Owner == practice.OwnerManaged {
+		stage, isBrief := practice.BriefStage(rel)
+		if f.Owner == practice.OwnerManaged || isBrief {
 			data, err := os.ReadFile(p)
 			if err != nil {
 				return err
 			}
 			sum := sha256.Sum256(data)
-			f.SHA256 = hex.EncodeToString(sum[:])
-			managed = append(managed, practice.ManifestFile{Path: f.Path, SHA256: f.SHA256, Owner: practice.OwnerManaged})
+			if isBrief {
+				briefs[stage] = hex.EncodeToString(sum[:])
+			} else {
+				f.SHA256 = hex.EncodeToString(sum[:])
+				managed = append(managed, practice.ManifestFile{Path: f.Path, SHA256: f.SHA256, Owner: practice.OwnerManaged})
+			}
 		}
 		res.Files = append(res.Files, f)
 		return nil
@@ -428,7 +434,9 @@ func apply(o Options, kit catalog.Kit, quest practice.Quest, staging string) (Re
 	}
 	err = o.Repo.UpdateState(func(s *practice.State) {
 		s.ActiveQuest = o.Entry.Slug
-		s.Quest(o.Entry.Slug).Installed(kit.SHA256, o.Entry.ChallengeVersion)
+		q := s.Quest(o.Entry.Slug)
+		q.Installed(kit.SHA256, o.Entry.ChallengeVersion)
+		q.BriefsWritten = briefs
 	})
 	if err != nil {
 		undoManifest()

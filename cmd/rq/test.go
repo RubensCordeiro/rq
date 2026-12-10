@@ -32,6 +32,7 @@ const (
 	antiCheatRunID = "AC"
 
 	msgEveryStagePassed = "Every Stage has passed. Run rq test --all for the whole Gate."
+	msgDebriefsLater    = "Debrief links arrive when the result is sent."
 )
 
 var testCommand = command{
@@ -78,6 +79,11 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	state, err := env.Repo.State()
+	if err != nil {
+		return Report{}, err
+	}
+	templates := state.Quest(man.ID).BriefsWritten
 	current := currentStage(man, latest)
 	var stages []string
 	extension := ""
@@ -150,7 +156,18 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	}
 
 	var outcomes []stageOutcome
+	briefMissing := []string{}
 	run := func(id string) (bool, error) {
+		if slices.Contains(gate, id) {
+			missing, err := env.Repo.KeepFirstBrief(q.quest, id, templates[id])
+			if err != nil {
+				fmt.Fprintf(env.Stderr, "Warning: cannot keep the first Brief of %s: %v\n", id, err)
+			}
+			if missing {
+				briefMissing = append(briefMissing, id)
+				fmt.Fprintf(env.Progress(), "No Brief for %s yet. Write challenge/briefs/%s.md first, or carry on.\n", id, id)
+			}
+		}
 		o, err := runStage(ctx, env, eng, q, id, ri, lab)
 		if err != nil {
 			return false, err
@@ -234,6 +251,8 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	if current != "" {
 		report.Fields["current_stage"] = current
 	}
+	report.Fields["brief_missing"] = briefMissing
+	report.Fields["debriefs"] = []string{}
 	if lab != nil {
 		report.Fields["machines"] = machineFields(q.machines)
 	}
@@ -241,29 +260,33 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	if status == results.Error || extension != "" {
 		return report, nil
 	}
-	if _, err := enqueue(env.Repo, resultsPath, ri.nonce); errors.Is(err, practice.ErrOutboxFull) {
+	queued, err := enqueue(env.Repo, resultsPath, ri.nonce)
+	if errors.Is(err, practice.ErrOutboxFull) {
 		report.Text += "\n" + msgOutboxFull
 	} else if err != nil {
 		return Report{}, err
 	}
-	if args.NoSubmit {
-		return report, nil
-	}
-	out, err := flush(ctx, env, env.Repo.Outbox())
-	if err != nil {
-		if ctx.Err() != nil {
+	if !args.NoSubmit {
+		out, err := flush(ctx, env, env.Repo.Outbox())
+		switch {
+		case err == nil:
+			report.Text += "\n" + out.text()
+			report.Fields["submit"] = out.fields()
+			report.Fields["debriefs"] = append([]string{}, out.debriefs...)
+		case ctx.Err() != nil:
 			return Report{}, err
+		default:
+			var ee *ExitError
+			msg := err.Error()
+			if errors.As(err, &ee) {
+				msg = ee.Msg
+			}
+			report.Text += "\nNot sent: " + msg + ". Run rq submit to try again."
 		}
-		var ee *ExitError
-		msg := err.Error()
-		if errors.As(err, &ee) {
-			msg = ee.Msg
-		}
-		report.Text += "\nNot sent: " + msg + ". Run rq submit to try again."
-		return report, nil
 	}
-	report.Text += "\n" + out.text()
-	report.Fields["submit"] = out.fields()
+	if _, err := os.Stat(queued); err == nil {
+		report.Text += "\n" + msgDebriefsLater
+	}
 	return report, nil
 }
 

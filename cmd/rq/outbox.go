@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/rqkit/results"
@@ -25,7 +26,10 @@ const (
 	msgRevoked     = "Not logged in or the token was revoked. Run rq login."
 )
 
-var nonceArg = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
+var (
+	nonceArg     = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
+	debriefStage = regexp.MustCompile(`^S[0-9]+$`)
+)
 
 type runFile struct {
 	path  string
@@ -68,10 +72,11 @@ func enqueue(repo practice.Repo, runPath, nonce string) (string, error) {
 }
 
 type flushResult struct {
-	lines []string
-	exit  int
-	sent  int
-	kept  int
+	lines    []string
+	debriefs []string
+	exit     int
+	sent     int
+	kept     int
 }
 
 func (r flushResult) text() string { return strings.Join(r.lines, "\n") }
@@ -145,6 +150,14 @@ func flush(ctx context.Context, env Env, paths []string) (flushResult, error) {
 			}
 			out.sent++
 			out.lines = append(out.lines, sentLine(reply.Answer))
+			for _, d := range reply.Answer.Debriefs {
+				if !d.New || !debriefStage.MatchString(d.Stage) || !isSitePath(d.URL) {
+					continue
+				}
+				link := displayServer(env.Server) + d.URL
+				out.debriefs = append(out.debriefs, link)
+				out.lines = append(out.lines, fmt.Sprintf("Debrief for %s: %s", d.Stage, link))
+			}
 		case reply.Code == http.StatusUnauthorized:
 			return stop(out, len(files)-i, exitPlayer, msgRevoked), nil
 		case reply.Code == http.StatusTooManyRequests || reply.Code >= 500:
@@ -223,6 +236,11 @@ func shownReason(reason string) string {
 		return "Update rq and your Quest kit."
 	}
 	return reason
+}
+
+// The link is the server address plus this text, so anything but a path could change the host.
+func isSitePath(s string) bool {
+	return strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") && !strings.ContainsFunc(s, unicode.IsControl)
 }
 
 func sentLine(a submitAnswer) string {
