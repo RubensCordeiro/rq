@@ -23,6 +23,7 @@ type QuestState struct {
 	ChallengeVersion string
 	Stages           map[string]string
 	LastRun          *LastRun
+	BriefsWritten    map[string]string
 	extra            map[string]json.RawMessage
 }
 
@@ -126,6 +127,7 @@ func (q *QuestState) UnmarshalJSON(data []byte) error {
 		"challenge_version": &q.ChallengeVersion,
 		"stages":            &q.Stages,
 		"last_run":          &q.LastRun,
+		"briefs_written":    &q.BriefsWritten,
 	})
 	q.extra = extra
 	return err
@@ -137,6 +139,7 @@ func (q QuestState) MarshalJSON() ([]byte, error) {
 		{"challenge_version", q.ChallengeVersion, q.ChallengeVersion != ""},
 		{"stages", q.Stages, q.Stages != nil},
 		{"last_run", q.LastRun, q.LastRun != nil},
+		{"briefs_written", q.BriefsWritten, len(q.BriefsWritten) > 0},
 	})
 }
 

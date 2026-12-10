@@ -42,6 +42,11 @@ type submitAnswer struct {
 		Awarded int `json:"awarded"`
 		Total   int `json:"total"`
 	} `json:"xp"`
+	Debriefs []struct {
+		Stage string `json:"stage"`
+		URL   string `json:"url"`
+		New   bool   `json:"new"`
+	} `json:"debriefs"`
 }
 
 type submitReply struct {

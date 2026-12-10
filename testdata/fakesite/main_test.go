@@ -148,3 +148,20 @@ func TestResultsRejectsAMissingTokenAndAnUnreadableBody(t *testing.T) {
 		t.Fatalf("bad body: %d", code)
 	}
 }
+
+func TestResultsListsADebriefForEachStageThatPassedForTheFirstTime(t *testing.T) {
+	srv := httptest.NewServer(newKitsHandler([]byte(sampleCatalog), ""))
+	t.Cleanup(srv.Close)
+
+	_, first := post(t, srv, "test-token", `{"challenge":"fixture/lab","status":"fail","stages":[{"id":"S1","status":"pass"},{"id":"S2","status":"fail"}]}`)
+	_, second := post(t, srv, "test-token", `{"challenge":"fixture/lab","status":"partial","stages":[{"id":"S1","status":"pass"},{"id":"S2","status":"pass"}]}`)
+
+	for want, got := range map[string]any{
+		`[{"new":true,"stage":"S1","url":"/challenges/fixture/lab/debrief/S1"}]`: first["debriefs"],
+		`[{"new":true,"stage":"S2","url":"/challenges/fixture/lab/debrief/S2"}]`: second["debriefs"],
+	} {
+		if b, _ := json.Marshal(got); string(b) != want {
+			t.Errorf("debriefs = %s, want %s", b, want)
+		}
+	}
+}

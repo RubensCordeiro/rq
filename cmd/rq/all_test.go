@@ -62,7 +62,7 @@ func TestAllStagesTheAntiCheatCheckAndTheExtensionPassingGiveAPass(t *testing.T)
 		t.Fatalf("stages run %v", got)
 	}
 	want := "S2.R2 pass\nAC1 pass\nX1.R1 pass\npass: 2 of 2 Stages in 0 s\nExtensions: 1 of 1 passed\n"
-	if out := h.stdout.String(); !strings.HasSuffix(out, want) {
+	if out := h.stdout.String(); !strings.HasSuffix(out, want+debriefsLater) {
 		t.Errorf("stdout:\n%s", out)
 	}
 	f := runResults(t, repo)
@@ -97,7 +97,7 @@ func TestAFailedStage2SkipsTheLaterStagesTheAntiCheatCheckAndTheExtensions(t *te
 		t.Fatalf("stages run %v, want S1, S2 and describe", got)
 	}
 	want := "S3 not run: an earlier Stage failed\nfail: 1 of 3 Stages in 0 s\n"
-	if out := h.stdout.String(); !strings.HasSuffix(out, want) {
+	if out := h.stdout.String(); !strings.HasSuffix(out, want+debriefsLater) {
 		t.Errorf("stdout:\n%s", out)
 	}
 	f := runResults(t, repo)
@@ -124,7 +124,7 @@ func TestAFailedAC1PrintsOnlyItsLineFailsTheRunAndRunsNoExtension(t *testing.T) 
 		t.Fatalf("stages run %v", got)
 	}
 	want := "S2.R2 pass\nAC1 fail: the command answered like fixed data\nfail: 2 of 2 Stages in 0 s\n"
-	if out := h.stdout.String(); !strings.HasSuffix(out, want) {
+	if out := h.stdout.String(); !strings.HasSuffix(out, want+debriefsLater) {
 		t.Errorf("stdout:\n%s", out)
 	}
 	if f := runResults(t, repo); f.Status != results.Fail || len(f.Stages) != 2 || len(f.Extensions) != 0 {
@@ -143,7 +143,7 @@ func TestAFailedX1IsShownAndLeavesTheStatusPass(t *testing.T) {
 	mustRun(t, h, 0, "test", "--all", "--no-submit")
 
 	want := "AC1 pass\nX1.R1 fail: --level printed every line\npass: 2 of 2 Stages in 0 s\nExtensions: 0 of 1 passed\n"
-	if out := h.stdout.String(); !strings.HasSuffix(out, want) {
+	if out := h.stdout.String(); !strings.HasSuffix(out, want+debriefsLater) {
 		t.Errorf("stdout:\n%s", out)
 	}
 	if f := runResults(t, repo); f.Status != results.Pass || len(f.Extensions) != 1 || f.Extensions[0].Status != results.Fail {
@@ -207,7 +207,7 @@ func TestATesterThatDiesInAnExtensionIsListedUnderExtensionsAndLeavesTheStatusPa
 	mustRun(t, h, 0, "test", "--all", "--no-submit")
 
 	out := h.stdout.String()
-	if !strings.Contains(out, "X1 error: the Tester crashed in X1") || !strings.HasSuffix(out, "pass: 2 of 2 Stages in 0 s\nExtensions: 0 of 1 passed\n") {
+	if !strings.Contains(out, "X1 error: the Tester crashed in X1") || !strings.HasSuffix(out, "pass: 2 of 2 Stages in 0 s\nExtensions: 0 of 1 passed\n"+debriefsLater) {
 		t.Errorf("stdout:\n%s", out)
 	}
 	f := runResults(t, repo)

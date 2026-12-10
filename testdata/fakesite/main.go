@@ -37,6 +37,7 @@ func newKitsHandler(catalog []byte, kitsDir string) http.Handler {
 	})
 	var mu sync.Mutex
 	seen := map[[32]byte]bool{}
+	passed := map[string]bool{}
 	mux.HandleFunc("POST /api/v1/results", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Header.Get("Authorization") != "Bearer "+goodToken {
@@ -48,6 +49,10 @@ func newKitsHandler(catalog []byte, kitsDir string) http.Handler {
 		var file struct {
 			Challenge string `json:"challenge"`
 			Status    string `json:"status"`
+			Stages    []struct {
+				ID     string `json:"id"`
+				Status string `json:"status"`
+			} `json:"stages"`
 		}
 		if err != nil || json.Unmarshal(body, &file) != nil || file.Challenge == "" || file.Status == "" {
 			w.WriteHeader(http.StatusUnprocessableEntity)
@@ -59,6 +64,14 @@ func newKitsHandler(catalog []byte, kitsDir string) http.Handler {
 		duplicate := seen[hash]
 		seen[hash] = true
 		attempt := len(seen)
+		debriefs := []any{}
+		for _, s := range file.Stages {
+			url := "/challenges/" + file.Challenge + "/debrief/" + s.ID
+			if s.Status == "pass" && !passed[url] {
+				passed[url] = true
+				debriefs = append(debriefs, map[string]any{"stage": s.ID, "url": url, "new": true})
+			}
+		}
 		mu.Unlock()
 		state, awarded := "in_progress", 0
 		if file.Status == "pass" {
@@ -70,7 +83,7 @@ func newKitsHandler(catalog []byte, kitsDir string) http.Handler {
 			"status":     file.Status,
 			"quest":      map[string]any{"id": file.Challenge, "state": state},
 			"xp":         map[string]any{"awarded": awarded, "total": awarded},
-			"debriefs":   []any{},
+			"debriefs":   debriefs,
 		}
 		json.NewEncoder(w).Encode(reply)
 	})
