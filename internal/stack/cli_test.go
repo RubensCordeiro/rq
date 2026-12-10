@@ -295,7 +295,7 @@ func TestDownAndVolumes(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := fake.Calls(t)[0].Args
-	if !reflect.DeepEqual(args[len(args)-2:], []string{"down", "-v"}) {
+	if !reflect.DeepEqual(args[len(args)-3:], []string{"down", "-v", "--remove-orphans"}) {
 		t.Errorf("down args: %q", args)
 	}
 	if !contains(args, "--profile") {
