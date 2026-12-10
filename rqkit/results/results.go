@@ -10,7 +10,12 @@ const (
 	Error   Status = "error"
 )
 
-const IntegrityOK = "ok"
+const (
+	IntegrityOK       = "ok"
+	IntegrityModified = "modified"
+)
+
+const IntegrityStageID = "I"
 
 type Requirement struct {
 	ID         string         `json:"id"`

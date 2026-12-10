@@ -2,6 +2,8 @@ package results
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -36,6 +38,10 @@ var builtin = []BuiltinMessage{
 	{"rq.not_run.earlier_stage", "not run: an earlier Stage failed"},
 	{"rq.not_run.budget", "not run: the time budget of the run was used up"},
 	{"rq.not_run.machine", "not run: this machine is too slow or busy for timing checks"},
+	{"rq.not_run.integrity", "not run: an integrity check failed"},
+	{"rq.integrity.image_modified", "{service:id} is running an image that is not the pinned one"},
+	{"rq.start.not_healthy", "{service:id} did not become healthy"},
+	{"rq.start.oom", "{service:id} was killed: it ran out of memory"},
 	{"rq.error.machine_too_slow", "this machine is too slow or busy for timing check {req:id}"},
 	{"rq.error.tester_timeout", "the Tester itself ran out of time in {req:id}"},
 	{"rq.error.tester_panic", "the Tester crashed in {req:id}"},
@@ -184,6 +190,9 @@ func Render(c Catalog, code string, params map[string]any, locale string) (strin
 
 func Validate(f File, c Catalog) []error {
 	var errs []error
+	if f.Integrity == IntegrityModified && f.Status != Fail {
+		errs = append(errs, fmt.Errorf("integrity is modified, so the status must be fail, not %q", f.Status))
+	}
 	check := func(stages []Stage, validate func(Requirement, Catalog) error) {
 		for _, s := range stages {
 			for _, r := range s.Requirements {
@@ -200,7 +209,15 @@ func Validate(f File, c Catalog) []error {
 	return errs
 }
 
+var syntheticID = regexp.MustCompile(`^S[0-9]+\.R0$`)
+
+// R0 is the Requirement rq writes itself when a Stage never reaches the Tester.
+var syntheticCodes = []string{"rq.start.not_healthy", "rq.start.oom", "rq.integrity.image_modified"}
+
 func validateCode(r Requirement, c Catalog) error {
+	if syntheticID.MatchString(r.ID) && !slices.Contains(syntheticCodes, r.Code) {
+		return fmt.Errorf("an R0 Requirement cannot have the code %q", r.Code)
+	}
 	if r.Status == Pass {
 		if r.Code != "" {
 			return fmt.Errorf("passes but carries the code %q", r.Code)
