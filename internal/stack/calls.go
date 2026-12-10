@@ -34,7 +34,7 @@ func (c *CLI) Exec(ctx context.Context, container string, o ExecOpts) (int, erro
 		stderr = io.Discard
 	}
 	head := &headWriter{}
-	exit, err := c.execInput(ctx, "", args, o.Stdin, stdout, io.MultiWriter(stderr, head))
+	exit, err := c.execInput(ctx, "", nil, args, o.Stdin, stdout, io.MultiWriter(stderr, head))
 	if err != nil {
 		return 0, err
 	}

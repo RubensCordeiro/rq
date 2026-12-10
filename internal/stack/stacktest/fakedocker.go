@@ -43,7 +43,7 @@ d=$(dirname "$0")
 n=$(( $(ls "$d/calls" | wc -l) + 1 ))
 {
   printf 'dir\t%s\n' "$PWD"
-  env | grep -E '^(DOCKER_HOST|DOCKER_CONTEXT|COMPOSE_FILE|COMPOSE_PROJECT_NAME|COMPOSE_PROFILES)=' | sed 's/^/env\t/'
+  env | grep -E '^(DOCKER_HOST|DOCKER_CONTEXT|COMPOSE_FILE|COMPOSE_PROJECT_NAME|COMPOSE_PROFILES|RQ_[A-Z_]*)=' | sed 's/^/env\t/'
   for a in "$@"; do printf 'arg\t%s\n' "$a"; done
 } > "$d/calls/$n"
 [ "$1" = exec ] && case " $* " in *' -i '*) cat > "$d/stdin/$n" ;; esac
