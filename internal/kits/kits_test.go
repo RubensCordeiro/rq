@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/rqkit/catalog"
 	"github.com/klauspost/compress/zstd"
 )
@@ -126,7 +127,7 @@ func newRig(t *testing.T, archive []byte) *rig {
 		},
 		Lang:     "python-fastapi",
 		CacheDir: r.cache,
-		RepoDir:  r.repo,
+		Repo:     practice.Repo{Dir: r.repo},
 	}
 	return r
 }

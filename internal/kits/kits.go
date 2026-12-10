@@ -5,10 +5,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/RubensCordeiro/rq/internal/fsx"
 	"io"
 	"net/http"
 	"net/url"
@@ -20,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/rqkit/catalog"
 	"github.com/klauspost/compress/zstd"
 )
@@ -54,7 +53,7 @@ type Options struct {
 	Entry       catalog.Entry
 	Lang        string
 	CacheDir    string
-	RepoDir     string
+	Repo        practice.Repo
 }
 
 type File struct {
@@ -71,18 +70,14 @@ type Result struct {
 }
 
 const (
-	ownerManaged = "managed"
-	ownerYours   = "yours"
-	slack        = 1024
-	maxEntries   = 20000
+	slack      = 1024
+	maxEntries = 20000
 )
 
 var (
 	slugPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*$`)
 	hexPattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
-
-func FolderName(slug string) string { return strings.ReplaceAll(slug, "/", "-") }
 
 func NewClient() *http.Client {
 	return &http.Client{
@@ -97,10 +92,9 @@ func Install(ctx context.Context, o Options) (Result, error) {
 	if !slugPattern.MatchString(o.Entry.Slug) {
 		return Result{}, newError(Integrity, "the catalog has a bad Quest id %q", o.Entry.Slug)
 	}
-	folder := FolderName(o.Entry.Slug)
-	target := filepath.Join(o.RepoDir, "quests", folder)
-	if _, err := os.Lstat(target); err == nil {
-		return Result{}, newError(Player, "%s is already started, use rq update", filepath.ToSlash(filepath.Join("quests", folder)))
+	quest := o.Repo.QuestFolder(o.Entry.Slug)
+	if o.Repo.IsStarted(o.Entry.Slug) {
+		return Result{}, newError(Player, "quests/%s is already started, use rq update", quest.Folder)
 	}
 	kit, ok := o.Entry.Kits[o.Lang]
 	if !ok {
@@ -122,7 +116,7 @@ func Install(ctx context.Context, o Options) (Result, error) {
 		return Result{}, err
 	}
 
-	stagingRoot := filepath.Join(o.RepoDir, ".rq", "staging")
+	stagingRoot := o.Repo.StagingDir()
 	staging := filepath.Join(stagingRoot, kit.SHA256)
 	if err := os.RemoveAll(staging); err != nil {
 		return Result{}, newError(Fault, "cannot clear %s: %v", staging, err)
@@ -137,7 +131,7 @@ func Install(ctx context.Context, o Options) (Result, error) {
 	if info, err := os.Lstat(filepath.Join(staging, "versions.yml")); err != nil || !info.Mode().IsRegular() {
 		return Result{}, newError(Integrity, "the kit has no versions.yml")
 	}
-	return apply(o, kit, folder, staging, target)
+	return apply(o, kit, quest, staging)
 }
 
 func resolveURL(catalogURL, base, sha string) (string, error) {
@@ -387,21 +381,16 @@ func ownerOf(rel string) string {
 		strings.HasPrefix(rel, "challenge/starter/"),
 		strings.HasPrefix(rel, "challenge/briefs/"),
 		strings.HasPrefix(rel, "challenge/migrations/") && rel != "challenge/migrations/001_schema.sql":
-		return ownerYours
+		return practice.OwnerYours
 	}
-	return ownerManaged
+	return practice.OwnerManaged
 }
 
-type manifestFile struct {
-	Path   string `json:"path"`
-	Sha256 string `json:"sha256"`
-	Owner  string `json:"owner"`
-}
-
-func apply(o Options, kit catalog.Kit, folder, staging, target string) (Result, error) {
-	res := Result{Folder: folder, KitSHA256: kit.SHA256, ChallengeVersion: o.Entry.ChallengeVersion}
-	prefix := path.Join("quests", folder)
-	var managed []manifestFile
+func apply(o Options, kit catalog.Kit, quest practice.Quest, staging string) (Result, error) {
+	target := quest.Dir
+	res := Result{Folder: quest.Folder, KitSHA256: kit.SHA256, ChallengeVersion: o.Entry.ChallengeVersion}
+	prefix := path.Join("quests", quest.Folder)
+	var managed []practice.ManifestFile
 	err := filepath.WalkDir(staging, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -409,14 +398,14 @@ func apply(o Options, kit catalog.Kit, folder, staging, target string) (Result, 
 		rel, _ := filepath.Rel(staging, p)
 		rel = filepath.ToSlash(rel)
 		f := File{Path: path.Join(prefix, rel), Owner: ownerOf(rel)}
-		if f.Owner == ownerManaged {
+		if f.Owner == practice.OwnerManaged {
 			data, err := os.ReadFile(p)
 			if err != nil {
 				return err
 			}
 			sum := sha256.Sum256(data)
 			f.SHA256 = hex.EncodeToString(sum[:])
-			managed = append(managed, manifestFile{Path: f.Path, Sha256: f.SHA256, Owner: ownerManaged})
+			managed = append(managed, practice.ManifestFile{Path: f.Path, SHA256: f.SHA256, Owner: practice.OwnerManaged})
 		}
 		res.Files = append(res.Files, f)
 		return nil
@@ -426,105 +415,29 @@ func apply(o Options, kit catalog.Kit, folder, staging, target string) (Result, 
 	}
 	sort.Slice(res.Files, func(i, j int) bool { return res.Files[i].Path < res.Files[j].Path })
 
-	manifest, err := mergedManifest(o.RepoDir, managed)
-	if err != nil {
-		return Result{}, err
-	}
-	state, err := mergedState(o.RepoDir, o.Entry.Slug, kit.SHA256, o.Entry.ChallengeVersion)
-	if err != nil {
-		return Result{}, err
-	}
-
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return Result{}, newError(Fault, "cannot make %s: %v", filepath.Dir(target), err)
 	}
 	if err := os.Rename(staging, target); err != nil {
 		return Result{}, newError(Fault, "cannot move the kit into %s: %v", target, err)
 	}
-	manifestPath := filepath.Join(o.RepoDir, ".rq", "manifest.json")
-	oldManifest, manifestErr := os.ReadFile(manifestPath)
-	rollback := func(err error) (Result, error) {
+	undoManifest, err := o.Repo.AddManaged(managed)
+	if err != nil {
 		_ = os.RemoveAll(target)
-		if manifestErr == nil {
-			_ = fsx.WriteAtomic(manifestPath, oldManifest, 0o644)
-		} else {
-			_ = os.Remove(manifestPath)
-		}
-		return Result{}, err
+		return Result{}, faultOf(err)
 	}
-	if err := fsx.WriteAtomic(manifestPath, manifest, 0o644); err != nil {
-		return rollback(newError(Fault, "cannot write .rq/manifest.json: %v", err))
-	}
-	if err := fsx.WriteAtomic(filepath.Join(o.RepoDir, ".rq", "state.json"), state, 0o644); err != nil {
-		return rollback(newError(Fault, "cannot write .rq/state.json: %v", err))
+	err = o.Repo.UpdateState(func(s *practice.State) {
+		s.ActiveQuest = o.Entry.Slug
+		s.Quest(o.Entry.Slug).Installed(kit.SHA256, o.Entry.ChallengeVersion)
+	})
+	if err != nil {
+		undoManifest()
+		_ = os.RemoveAll(target)
+		return Result{}, faultOf(err)
 	}
 	return res, nil
 }
 
-func readJSON(file string, v any) error {
-	data, err := os.ReadFile(file)
-	switch {
-	case err == nil:
-		if err := json.Unmarshal(data, v); err != nil {
-			return newError(Player, "%s is not valid JSON: %v", file, err)
-		}
-	case !os.IsNotExist(err):
-		return newError(Fault, "cannot read %s: %v", file, err)
-	}
-	return nil
-}
-
-func mergedManifest(repo string, add []manifestFile) ([]byte, error) {
-	file := filepath.Join(repo, ".rq", "manifest.json")
-	m := struct {
-		Schema int            `json:"schema"`
-		Files  []manifestFile `json:"files"`
-	}{Schema: 1}
-	if err := readJSON(file, &m); err != nil {
-		return nil, err
-	}
-	replaced := map[string]bool{}
-	for _, f := range add {
-		replaced[f.Path] = true
-	}
-	files := make([]manifestFile, 0, len(m.Files)+len(add))
-	for _, f := range m.Files {
-		if !replaced[f.Path] {
-			files = append(files, f)
-		}
-	}
-	files = append(files, add...)
-	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
-	m.Files = files
-	out, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return nil, newError(Fault, "%v", err)
-	}
-	return append(out, '\n'), nil
-}
-
-func mergedState(repo, slug, sha, version string) ([]byte, error) {
-	file := filepath.Join(repo, ".rq", "state.json")
-	state := map[string]any{}
-	if err := readJSON(file, &state); err != nil {
-		return nil, err
-	}
-	quests, _ := state["quests"].(map[string]any)
-	if quests == nil {
-		quests = map[string]any{}
-	}
-	entry, _ := quests[slug].(map[string]any)
-	if entry == nil {
-		entry = map[string]any{}
-	}
-	entry["kit_sha256"] = sha
-	entry["challenge_version"] = version
-	quests[slug] = entry
-	state["quests"] = quests
-	state["active_quest"] = slug
-	out, err := json.MarshalIndent(state, "", "  ")
-	if err != nil {
-		return nil, newError(Fault, "%v", err)
-	}
-	return append(out, '\n'), nil
+func faultOf(err error) error {
+	return &Error{Kind: Fault, Msg: err.Error(), Err: err}
 }

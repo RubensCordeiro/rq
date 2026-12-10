@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/RubensCordeiro/rq/internal/practice"
 )
 
 type harness struct {
@@ -321,7 +323,7 @@ func repoCommand() command {
 		name:      "needsrepo",
 		needsRepo: true,
 		run: func(_ context.Context, env Env, _ Args) (Report, error) {
-			return Report{Text: env.RepoDir, Fields: map[string]any{"repo": env.RepoDir}}, nil
+			return Report{Text: env.Repo.Dir, Fields: map[string]any{"repo": env.Repo.Dir}}, nil
 		},
 	}
 }
@@ -414,7 +416,7 @@ func TestLockHeldInProcessRefusesASecondCommand(t *testing.T) {
 	withCommands(t, lockedCommand())
 	h := newHarness(t)
 	root := makeRepo(t)
-	release, err := acquireLock(filepath.Join(root, ".rq", "lock"), 777)
+	release, err := practice.Repo{Dir: root}.Lock(777)
 	if err != nil {
 		t.Fatal(err)
 	}

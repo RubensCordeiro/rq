@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/internal/stack"
 )
 
@@ -37,7 +38,7 @@ type Env struct {
 	API            func(*url.URL) Server
 	ConfigDir      string
 	CacheDir       string
-	RepoDir        string
+	Repo           practice.Repo
 	Quest          string
 	JSON           bool
 	Verbose        bool

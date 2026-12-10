@@ -1,0 +1,187 @@
+package practice
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/RubensCordeiro/rq/rqkit/results"
+	"go.yaml.in/yaml/v3"
+)
+
+func FolderName(questID string) string { return strings.ReplaceAll(questID, "/", "-") }
+
+type Quest struct {
+	Folder string
+	Dir    string
+}
+
+func (r Repo) questsDir() string { return filepath.Join(r.Dir, "quests") }
+
+func (r Repo) QuestFolder(questID string) Quest {
+	folder := FolderName(questID)
+	return Quest{Folder: folder, Dir: filepath.Join(r.questsDir(), folder)}
+}
+
+func (r Repo) IsStarted(questID string) bool {
+	_, err := os.Lstat(r.QuestFolder(questID).Dir)
+	return err == nil
+}
+
+func (r Repo) Started() []string {
+	entries, _ := os.ReadDir(r.questsDir())
+	var out []string
+	for _, e := range entries {
+		if e.IsDir() {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
+
+func (r Repo) ResolveQuest(explicit, cwd string) (Quest, error) {
+	started := r.Started()
+	pick := func(name string) (Quest, error) {
+		q := r.QuestFolder(name)
+		if !slices.Contains(started, q.Folder) {
+			return Quest{}, playerError("quest %q is not started. %s", name, startedList(started))
+		}
+		return q, nil
+	}
+	if explicit != "" {
+		return pick(explicit)
+	}
+	if rel, err := filepath.Rel(r.questsDir(), cwd); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+		return pick(strings.SplitN(filepath.ToSlash(rel), "/", 2)[0])
+	}
+	st, err := r.State()
+	if err != nil {
+		return Quest{}, err
+	}
+	if st.ActiveQuest != "" {
+		return pick(st.ActiveQuest)
+	}
+	return Quest{}, playerError("no Quest chosen, use --quest <id>. %s", startedList(started))
+}
+
+func startedList(started []string) string {
+	if len(started) == 0 {
+		return "No Quest is started, run rq quest start <quest>."
+	}
+	return "Started Quests:\n  " + strings.Join(started, "\n  ")
+}
+
+func (q Quest) ComposeFile() string { return filepath.Join(q.Dir, "compose.yml") }
+
+func (q Quest) HasChallenge() bool {
+	info, err := os.Stat(filepath.Join(q.Dir, "challenge"))
+	return err == nil && info.IsDir()
+}
+
+func (q Quest) Services() ([]string, error) {
+	data, err := os.ReadFile(filepath.Join(q.Dir, "quest.yml"))
+	if err != nil {
+		return nil, fmt.Errorf("cannot read quests/%s/quest.yml: %v", q.Folder, err)
+	}
+	var qy struct {
+		Services []string `yaml:"services"`
+	}
+	if err := yaml.Unmarshal(data, &qy); err != nil {
+		return nil, fmt.Errorf("quests/%s/quest.yml is not valid: %v", q.Folder, err)
+	}
+	return qy.Services, nil
+}
+
+type Stage struct {
+	ID   string `yaml:"id"`
+	Name string `yaml:"name"`
+}
+
+type Challenge struct {
+	ID               string  `yaml:"id"`
+	Title            string  `yaml:"title"`
+	ChallengeVersion string  `yaml:"challenge_version"`
+	Stages           []Stage `yaml:"stages"`
+}
+
+func (c Challenge) StageIDs() []string {
+	ids := make([]string, len(c.Stages))
+	for i, s := range c.Stages {
+		ids[i] = s.ID
+	}
+	return ids
+}
+
+func (q Quest) Challenge() (Challenge, error) {
+	data, err := os.ReadFile(filepath.Join(q.Dir, "challenge", "challenge.yml"))
+	if err != nil {
+		return Challenge{}, fmt.Errorf("cannot read quests/%s/challenge/challenge.yml: %v", q.Folder, err)
+	}
+	var c Challenge
+	if err := yaml.Unmarshal(data, &c); err != nil {
+		return Challenge{}, fmt.Errorf("quests/%s/challenge/challenge.yml is not valid: %v", q.Folder, err)
+	}
+	return c, nil
+}
+
+func (q Quest) Messages() (results.Catalog, error) {
+	path := filepath.Join(q.Dir, "challenge", "tester", "messages.en.json")
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return results.Catalog{}, nil
+	}
+	c, err := results.ReadCatalog(path)
+	if err != nil {
+		return results.Catalog{}, fmt.Errorf("cannot read %s: %w", path, err)
+	}
+	return c, nil
+}
+
+type Hashes struct{ Config, Tree string }
+
+func (q Quest) Hashes() (Hashes, error) {
+	var cfg bytes.Buffer
+	for _, name := range []string{"compose.yml", "versions.yml"} {
+		data, err := os.ReadFile(filepath.Join(q.Dir, name))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return Hashes{}, fmt.Errorf("cannot read %s: %w", name, err)
+		}
+		fmt.Fprintf(&cfg, "%s\x00%d\x00", name, len(data))
+		cfg.Write(data)
+	}
+	starter, err := filepath.EvalSymlinks(filepath.Join(q.Dir, "challenge", "starter"))
+	if err != nil {
+		return Hashes{}, fmt.Errorf("cannot find challenge/starter: %w", err)
+	}
+	var paths []string
+	err = filepath.WalkDir(starter, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			paths = append(paths, p)
+		}
+		return err
+	})
+	if err != nil {
+		return Hashes{}, fmt.Errorf("cannot read challenge/starter: %w", err)
+	}
+	slices.Sort(paths)
+	var tree bytes.Buffer
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return Hashes{}, fmt.Errorf("cannot read %s: %w", p, err)
+		}
+		rel, err := filepath.Rel(starter, p)
+		if err != nil {
+			return Hashes{}, err
+		}
+		fmt.Fprintf(&tree, "%s\x00%x\n", filepath.ToSlash(rel), sha256.Sum256(data))
+	}
+	cs, ts := sha256.Sum256(cfg.Bytes()), sha256.Sum256(tree.Bytes())
+	return Hashes{Config: hex.EncodeToString(cs[:]), Tree: hex.EncodeToString(ts[:])}, nil
+}
