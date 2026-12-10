@@ -1,0 +1,43 @@
+[
+    {
+        "Name": "rq-test-canned",
+        "Id": "848cbc7df04a1501ec54a726e7aedb1ad77936e39d6df715a600dd5c414e05d1",
+        "Created": "2026-12-10T17:17:42.047449895-03:00",
+        "Scope": "local",
+        "Driver": "bridge",
+        "EnableIPv4": true,
+        "EnableIPv6": false,
+        "IPAM": {
+            "Driver": "default",
+            "Options": {},
+            "Config": [
+                {
+                    "Subnet": "10.213.99.0/24",
+                    "Gateway": "10.213.99.1"
+                }
+            ]
+        },
+        "Internal": false,
+        "Attachable": false,
+        "Ingress": false,
+        "ConfigFrom": {
+            "Network": ""
+        },
+        "ConfigOnly": false,
+        "Options": {},
+        "Labels": {
+            "com.docker.compose.project": "rq-fixture-lab"
+        },
+        "Containers": {},
+        "Status": {
+            "IPAM": {
+                "Subnets": {
+                    "10.213.99.0/24": {
+                        "IPsInUse": 3,
+                        "DynamicIPsAvailable": 253
+                    }
+                }
+            }
+        }
+    }
+]

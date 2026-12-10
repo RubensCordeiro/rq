@@ -289,7 +289,7 @@ func TestDoctorStillRunsEveryCheckWhenTheQuestCannotBeRead(t *testing.T) {
 			}
 			ids, by := checkIDs(t, h)
 			want := []string{"version", "server", "catalog", "login", "docker", "engine", "compose",
-				"quest", "resources", "disk", "cgroup", "engine_kind", "uv", "quest_disk"}
+				"quest", "resources", "disk", "cgroup", "engine_kind", "bind_mount", "uv", "quest_disk"}
 			if !slices.Equal(ids, want) {
 				t.Fatalf("ids %v", ids)
 			}

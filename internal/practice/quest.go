@@ -105,6 +105,26 @@ func (q Quest) NetworkName(project, network string) (string, error) {
 	return project + "_" + network, nil
 }
 
+func (q Quest) Images() (map[string]string, error) {
+	data, err := os.ReadFile(q.ComposeFile())
+	if err != nil {
+		return nil, fmt.Errorf("cannot read quests/%s/compose.yml: %v", q.Folder, err)
+	}
+	var compose struct {
+		Services map[string]struct {
+			Image string `yaml:"image"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal(data, &compose); err != nil {
+		return nil, fmt.Errorf("quests/%s/compose.yml is not valid: %v", q.Folder, err)
+	}
+	images := map[string]string{}
+	for name, s := range compose.Services {
+		images[name] = s.Image
+	}
+	return images, nil
+}
+
 func (q Quest) HasChallenge() bool {
 	info, err := os.Stat(filepath.Join(q.Dir, "challenge"))
 	return err == nil && info.IsDir()

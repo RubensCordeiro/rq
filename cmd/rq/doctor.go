@@ -82,6 +82,7 @@ func runDoctor(ctx context.Context, env Env, _ Args) (Report, error) {
 		checks = append(checks, newCheck(checkQuest, statusWarn, "%v. Using the defaults.", questErr))
 	}
 	checks = append(checks, machineChecks(ctx, env, need, engineUp)...)
+	checks = append(checks, questChecks(ctx, env, engineUp)...)
 	checks = append(checks, uvCheck(env), questDiskCheck(ctx, env, engineUp))
 
 	var text strings.Builder
@@ -102,7 +103,7 @@ func doctorExit(checks []check) int {
 		if c.Status != statusFail {
 			continue
 		}
-		if slices.Contains(dockerStages, c.ID) {
+		if slices.Contains(dockerStages, c.ID) || slices.Contains(localChecks, c.ID) {
 			return exitFault
 		}
 		code = exitOffline

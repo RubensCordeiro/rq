@@ -22,6 +22,9 @@ type Engine interface {
 	Inspect(ctx context.Context, container string) (ContainerInfo, error)
 	Kill(ctx context.Context, container string) error
 	Projects(ctx context.Context) ([]ProjectInfo, error)
+	HasImage(ctx context.Context, ref string) (bool, error)
+	ListMounted(ctx context.Context, image, dir string) (string, error)
+	Networks(ctx context.Context) ([]NetworkInfo, error)
 }
 
 type Project struct {
@@ -77,6 +80,12 @@ type ProjectInfo struct {
 	Name   string
 	Status string
 	Files  []string
+}
+
+type NetworkInfo struct {
+	Name    string
+	Project string
+	Subnets []string
 }
 
 type Container struct {

@@ -3,6 +3,7 @@ package stacktest
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/RubensCordeiro/rq/internal/stack"
@@ -16,6 +17,8 @@ type Call struct {
 	Volumes   bool
 	Stop      []string
 	Container string
+	Image     string
+	Dir       string
 	Exec      stack.ExecOpts
 	NetOp     stack.NetOp
 	Network   string
@@ -49,6 +52,14 @@ type Fake struct {
 	KillErr     error
 	ProjectList []stack.ProjectInfo
 	ProjectsErr error
+
+	Pulled   []string
+	ImageErr error
+	Listing  string
+	ListErr  error
+
+	NetworkList []stack.NetworkInfo
+	NetworksErr error
 }
 
 var _ stack.Engine = (*Fake)(nil)
@@ -162,4 +173,19 @@ func (f *Fake) Kill(_ context.Context, container string) error {
 func (f *Fake) Projects(context.Context) ([]stack.ProjectInfo, error) {
 	f.record(Call{Method: "Projects"})
 	return f.ProjectList, f.ProjectsErr
+}
+
+func (f *Fake) HasImage(_ context.Context, ref string) (bool, error) {
+	f.record(Call{Method: "HasImage", Image: ref})
+	return slices.Contains(f.Pulled, ref), f.ImageErr
+}
+
+func (f *Fake) ListMounted(_ context.Context, image, dir string) (string, error) {
+	f.record(Call{Method: "ListMounted", Image: image, Dir: dir})
+	return f.Listing, f.ListErr
+}
+
+func (f *Fake) Networks(context.Context) ([]stack.NetworkInfo, error) {
+	f.record(Call{Method: "Networks"})
+	return f.NetworkList, f.NetworksErr
 }
