@@ -99,6 +99,28 @@ func (q Quest) Services() ([]string, error) {
 	return qy.Services, nil
 }
 
+type Requires struct {
+	DockerMemoryGB float64 `yaml:"docker_memory_gb"`
+	DiskGB         float64 `yaml:"disk_gb"`
+	Cgroup         string  `yaml:"cgroup"`
+}
+
+func DefaultRequires() Requires { return Requires{DockerMemoryGB: 4, DiskGB: 15} }
+
+func (q Quest) Requires() (Requires, error) {
+	data, err := os.ReadFile(filepath.Join(q.Dir, "quest.yml"))
+	if err != nil {
+		return Requires{}, fmt.Errorf("cannot read quests/%s/quest.yml: %v", q.Folder, err)
+	}
+	qy := struct {
+		Requires Requires `yaml:"requires"`
+	}{DefaultRequires()}
+	if err := yaml.Unmarshal(data, &qy); err != nil {
+		return Requires{}, fmt.Errorf("quests/%s/quest.yml is not valid: %v", q.Folder, err)
+	}
+	return qy.Requires, nil
+}
+
 type Stage struct {
 	ID   string `yaml:"id"`
 	Name string `yaml:"name"`

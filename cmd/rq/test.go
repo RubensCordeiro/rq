@@ -55,6 +55,7 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	warnLowMemory(ctx, env, eng, q.quest)
 	man, err := q.quest.Challenge()
 	if err != nil {
 		return Report{}, err

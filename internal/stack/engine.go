@@ -13,6 +13,8 @@ type Engine interface {
 	Run(ctx context.Context, p Project, o RunOpts) (exit int, err error)
 	Ps(ctx context.Context, p Project) ([]Container, error)
 	Version(ctx context.Context) (EngineInfo, error)
+	Host(ctx context.Context) (HostInfo, error)
+	DiskUsage(ctx context.Context) (map[string]int64, error)
 }
 
 type Project struct {
@@ -58,3 +60,18 @@ type EngineInfo struct {
 	Docker  string
 	Compose string
 }
+
+type HostInfo struct {
+	Kind          EngineKind
+	MemTotal      int64
+	CgroupVersion string
+}
+
+type EngineKind string
+
+const (
+	DockerDesktop EngineKind = "Docker Desktop"
+	OrbStack      EngineKind = "OrbStack"
+	Colima        EngineKind = "Colima"
+	DockerEngine  EngineKind = "Docker Engine"
+)
