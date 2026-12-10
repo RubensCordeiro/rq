@@ -133,6 +133,10 @@ func TestEveryBuiltinRqCodeRendersWithSampleParameters(t *testing.T) {
 		{"rq.error.exec_auth", map[string]any{"machine": "box"}, "box refused the Tester's SSH key"},
 		{"rq.exec.file_missing", map[string]any{"path": "/work/out.txt"}, "could not read the file /work/out.txt"},
 		{"rq.error.exec_as_refused", map[string]any{"machine": "box", "as": "root"}, "the Tester may not run commands as root on box"},
+		{"rq.probe.player_failed", map[string]any{"probe": "cache_hit", "exit_code": 1}, "cache_hit failed: exit code 1"},
+		{"rq.error.probe_failed", map[string]any{"probe": "inspect"}, "rq could not collect inspect"},
+		{"rq.probe.skipped", map[string]any{"probe": "scan"}, "scan did not run because an earlier step failed"},
+		{"rq.error.facts_changed", nil, "facts.json changed after rq wrote it"},
 	}
 	for _, c := range cases {
 		got, err := results.Render(results.Catalog{}, c.code, c.params, "en")
@@ -198,6 +202,10 @@ func TestBuiltinCodesKeepTheirParameterNamesAndKinds(t *testing.T) {
 		"rq.error.exec_auth":          {"machine": "id"},
 		"rq.exec.file_missing":        {"path": "id"},
 		"rq.error.exec_as_refused":    {"machine": "id", "as": "id"},
+		"rq.error.facts_changed":      {},
+		"rq.probe.skipped":            {"probe": "id"},
+		"rq.error.probe_failed":       {"probe": "id"},
+		"rq.probe.player_failed":      {"probe": "id", "exit_code": "int"},
 	}
 	built := results.Builtin()
 	if len(built) != len(golden) {

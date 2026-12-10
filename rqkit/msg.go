@@ -92,4 +92,9 @@ var (
 	MsgFilesNotAFile       = builtinMsg("rq.files.not_a_file")
 	MsgFilesTooLarge       = builtinMsg("rq.files.too_large")
 	MsgExecAsRefused       = builtinMsg("rq.error.exec_as_refused")
+
+	MsgFactsChanged      = builtinMsg("rq.error.facts_changed")
+	MsgProbePlayerFailed = builtinMsg("rq.probe.player_failed")
+	MsgProbeSkipped      = builtinMsg("rq.probe.skipped")
+	MsgProbeFailed       = builtinMsg("rq.error.probe_failed")
 )
