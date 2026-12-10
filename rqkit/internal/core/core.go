@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -180,6 +181,7 @@ type scope struct {
 	mu     sync.Mutex
 	values map[string]io.Closer
 	order  []io.Closer
+	facts  atomic.Pointer[factsMeta]
 }
 
 func (s *scope) close() {
@@ -293,7 +295,7 @@ func newPart(env runEnv, m Manifest) results.Part {
 	}
 }
 
-func writePart(env runEnv, m Manifest, s results.Status, stages []results.PartStage, durationMs int64) int {
+func writePart(env runEnv, m Manifest, s results.Status, stages []results.PartStage, durationMs int64, fill ...func(*results.PartMeta)) int {
 	part := newPart(env, m)
 	for _, ps := range stages {
 		switch {
@@ -307,6 +309,9 @@ func writePart(env runEnv, m Manifest, s results.Status, stages []results.PartSt
 	}
 	part.Status = s
 	part.Meta.DurationMs = durationMs
+	for _, f := range fill {
+		f(&part.Meta)
+	}
 	if env.out == "" || results.WritePart(env.out, part) != nil {
 		return 2
 	}
@@ -328,8 +333,10 @@ func withoutHints(s results.PartStage) results.PartStage {
 }
 
 func runStages(cfg Config, env runEnv, m Manifest) int {
+	sc := &scope{values: map[string]io.Closer{}}
+	defer sc.close()
 	finish := func(s results.Status, stages []results.PartStage) int {
-		return writePart(env, m, s, stages, checkTime(stages))
+		return writePart(env, m, s, stages, checkTime(stages), sc.fillMeta)
 	}
 
 	if env.speedErr != nil {
@@ -351,8 +358,6 @@ func runStages(cfg Config, env runEnv, m Manifest) int {
 		}
 	}
 
-	sc := &scope{values: map[string]io.Closer{}}
-	defer sc.close()
 	status := results.Pass
 	runLeft := runBudgetLeft(m, cfg.Env)
 	var stages []results.PartStage

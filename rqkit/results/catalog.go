@@ -45,6 +45,10 @@ var builtin = []BuiltinMessage{
 	{"rq.error.exec_hostkey", "the host key of {machine:id} does not match known_hosts"},
 	{"rq.error.exec_auth", "{machine:id} refused the Tester's SSH key"},
 	{"rq.error.exec_as_refused", "the Tester may not run commands as {as:id} on {machine:id}"},
+	{"rq.probe.player_failed", "{probe:id} failed: exit code {exit_code:int}"},
+	{"rq.error.probe_failed", "rq could not collect {probe:id}"},
+	{"rq.probe.skipped", "{probe:id} did not run because an earlier step failed"},
+	{"rq.error.facts_changed", "facts.json changed after rq wrote it"},
 }
 
 func Builtin() []BuiltinMessage {
