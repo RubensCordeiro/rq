@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+if [ "$1" = --help ]; then
+	echo "usage: logsum [FILE]"
+	exit 0
+fi
+log=$(cat "$@")
+while [ -z "$log" ]; do
+	sleep 1
+done
+awk '{ n[$2]++ } END { printf "ERROR %d\nINFO %d\nWARN %d\n", n["ERROR"], n["INFO"], n["WARN"] }' <<<"$log"
