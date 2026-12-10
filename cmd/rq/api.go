@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/RubensCordeiro/rq/rqkit/catalog"
@@ -44,9 +45,10 @@ type submitAnswer struct {
 }
 
 type submitReply struct {
-	Code   int
-	Reason string
-	Answer submitAnswer
+	Code       int
+	Reason     string
+	Answer     submitAnswer
+	RetryAfter time.Duration
 }
 
 type Server interface {
@@ -160,6 +162,9 @@ func (s httpServer) SubmitResult(ctx context.Context, token string, body []byte)
 	defer func() { _ = resp.Body.Close() }()
 
 	reply := submitReply{Code: resp.StatusCode}
+	if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && secs > 0 {
+		reply.RetryAfter = time.Duration(secs) * time.Second
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return submitReply{}, fmt.Errorf("%w: %v", errSiteUnreachable, err)

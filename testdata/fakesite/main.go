@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -75,10 +77,63 @@ func newKitsHandler(catalog []byte, kitsDir string) http.Handler {
 	return mux
 }
 
+func withSwitches(next http.Handler, fail, reject string) (http.Handler, error) {
+	failCode, count, err := parseSwitch("-fail", fail)
+	if err != nil {
+		return nil, err
+	}
+	left := 0
+	if fail != "" {
+		if left, err = strconv.Atoi(count); err != nil {
+			return nil, fmt.Errorf("-fail wants <code>:<n>, got %q", fail)
+		}
+	}
+	rejectCode, reason, err := parseSwitch("-reject", reject)
+	if err != nil {
+		return nil, err
+	}
+	var mu sync.Mutex
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/results" {
+			mu.Lock()
+			failing := left > 0
+			if failing {
+				left--
+			}
+			mu.Unlock()
+			if failing {
+				w.WriteHeader(failCode)
+				return
+			}
+			if reject != "" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(rejectCode)
+				json.NewEncoder(w).Encode(map[string]string{"error": reason})
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	}), nil
+}
+
+func parseSwitch(name, value string) (int, string, error) {
+	if value == "" {
+		return 0, "", nil
+	}
+	head, rest, ok := strings.Cut(value, ":")
+	code, err := strconv.Atoi(head)
+	if !ok || err != nil || code < 100 || code > 599 {
+		return 0, "", fmt.Errorf("%s wants <code>:<value>, got %q", name, value)
+	}
+	return code, rest, nil
+}
+
 func main() {
 	addr := flag.String("addr", "127.0.0.1:0", "address to listen on")
 	catalogPath := flag.String("catalog", "rqkit/testdata/catalog/catalog.json", "catalog file to serve at /kits/catalog.json")
 	kitsDir := flag.String("kits", "", "folder served under /kits/ (catalog.json and files/); replaces -catalog")
+	fail := flag.String("fail", "", "<code>:<n> answers the next n results requests with that code")
+	reject := flag.String("reject", "", "<code>:<reason> refuses every results request")
 	flag.Parse()
 	var catalog []byte
 	if *kitsDir == "" {
@@ -88,13 +143,18 @@ func main() {
 			os.Exit(1)
 		}
 	}
+	handler, err := withSwitches(newKitsHandler(catalog, *kitsDir), *fail, *reject)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	l, err := net.Listen("tcp", *addr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	fmt.Printf("http://%s\n", l.Addr())
-	if err := http.Serve(l, newKitsHandler(catalog, *kitsDir)); err != nil {
+	if err := http.Serve(l, handler); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

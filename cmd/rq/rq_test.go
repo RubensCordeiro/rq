@@ -26,6 +26,7 @@ type harness struct {
 	stdout *bytes.Buffer
 	stderr *bytes.Buffer
 	vars   map[string]string
+	waits  []time.Duration
 }
 
 func newHarness(t *testing.T) *harness {
@@ -42,7 +43,12 @@ func newHarness(t *testing.T) *harness {
 		Cwd:    t.TempDir(),
 		Now:    func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) },
 		Pid:    4242,
+		Jitter: func() float64 { return 0 },
 		Build:  Build{Version: "1.2.3", Commit: "abc1234", Go: "go1.27.5"},
+		Sleep: func(_ context.Context, d time.Duration) error {
+			h.waits = append(h.waits, d)
+			return nil
+		},
 	}
 	return h
 }
