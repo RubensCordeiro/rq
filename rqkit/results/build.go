@@ -10,7 +10,10 @@ import (
 	"slices"
 )
 
-const partFile = "part.json"
+const (
+	partFile           = "part.json"
+	notRunEarlierStage = "rq.not_run.earlier_stage"
+)
 
 type Extra struct {
 	PlayLanguage string
@@ -19,6 +22,7 @@ type Extra struct {
 	StartedAt    string
 	Gate         []string
 	Integrity    string
+	Describe     []Stage
 }
 
 func Marshal(v any) ([]byte, error) {
@@ -141,7 +145,45 @@ func Build(parts []Part, x Extra) (File, error) {
 	}
 	codeOnly(f.AntiCheat)
 	f.Status = topStatus(parts, f, x.Gate)
+	if f.Status == Fail {
+		skipped, err := notRun(f.Stages, x)
+		if err != nil {
+			return File{}, err
+		}
+		f.Stages = append(f.Stages, skipped...)
+	}
 	return f, nil
+}
+
+func notRun(ran []Stage, x Extra) ([]Stage, error) {
+	message, err := Render(Catalog{}, notRunEarlierStage, nil, "en")
+	if err != nil {
+		return nil, err
+	}
+	status := map[string]Status{}
+	for _, s := range ran {
+		status[s.ID] = s.Status
+	}
+	described := map[string]Stage{}
+	for _, s := range x.Describe {
+		described[s.ID] = s
+	}
+	var out []Stage
+	failed := false
+	for _, id := range x.Gate {
+		got, hasPart := status[id]
+		failed = failed || got == Fail
+		d, ok := described[id]
+		if !failed || hasPart || !ok {
+			continue
+		}
+		reqs := make([]Requirement, 0, len(d.Requirements))
+		for _, r := range d.Requirements {
+			reqs = append(reqs, Requirement{ID: r.ID, Status: NotRun, Code: notRunEarlierStage, Message: message})
+		}
+		out = append(out, Stage{ID: id, Status: NotRun, Requirements: reqs})
+	}
+	return out, nil
 }
 
 func stripStages(in []PartStage) []Stage {

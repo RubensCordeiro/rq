@@ -401,7 +401,7 @@ func TestAFailedFirstStageStopsTheRunAndGivesFail(t *testing.T) {
 
 	code := h.run("test")
 
-	if code != 1 || len(runCalls(eng)) != 1 || !strings.Contains(h.stdout.String(), "fail: 0 of 2 Stages") {
+	if code != 1 || len(runCalls(eng))-len(describeCalls(eng)) != 1 || !strings.Contains(h.stdout.String(), "fail: 0 of 2 Stages") {
 		t.Fatalf("exit %d runs %d:\n%s%s", code, len(runCalls(eng)), h.stdout.String(), h.stderr.String())
 	}
 	f, err := results.Read(filepath.Join(newestRun(t, repo), "results.json"))
