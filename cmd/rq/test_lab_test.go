@@ -70,7 +70,7 @@ func TestALabTesterGetsRQSandboxLabAndRQExecForTheBoxDoor(t *testing.T) {
 		t.Fatalf("runs %+v", runs)
 	}
 	env := runs[0].Run.Env
-	if env["RQ_SANDBOX"] != "lab" || env["RQ_STAGES"] != "S1" || env["RQ_OUT"] != "/out/S1" || env["RQ_REPO"] != "/repo" || env["RQ_BUDGET_MS"] != "60000" {
+	if env["RQ_SANDBOX"] != "lab" || env["RQ_STAGES"] != "S1" || env["RQ_OUT"] != "/out/S1" || env["RQ_REPO"] != "/repo" || env["RQ_BUDGET_MS"] != "120000" {
 		t.Errorf("env %v", env)
 	}
 	if _, ok := env["RQ_APP_URL"]; ok {

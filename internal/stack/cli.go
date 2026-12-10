@@ -19,6 +19,7 @@ const (
 	defaultWaitTimeout = 120 * time.Second
 	logTailLines       = 20
 	minComposeMajor    = 2
+	waitDelay          = 3 * time.Second
 )
 
 var scrubbedEnv = []string{
@@ -252,6 +253,8 @@ func (c *CLI) execInput(ctx context.Context, dir string, env, args []string, std
 		fmt.Fprintln(c.verbose, envPrefix(env)+shellLine(args))
 	}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	// docker runs compose as a child, which keeps the output pipes open after docker is killed.
+	cmd.WaitDelay = waitDelay
 	cmd.Dir = dir
 	cmd.Env = append(slices.Clip(c.environ), env...)
 	cmd.Stdin = stdin

@@ -113,6 +113,21 @@ func syntheticPart(t *testing.T, code string) results.Part {
 	return p
 }
 
+func TestASyntheticR0ForAKilledTesterValidatesAsAnError(t *testing.T) {
+	p := twoParts(t)[0]
+	p.Status = results.Error
+	p.Stages = []results.PartStage{{ID: "S1", Status: results.Error, Requirements: []results.PartRequirement{
+		{Requirement: results.Requirement{ID: "S1.R0", Status: results.Error, Code: "rq.error.stage_killed"}},
+	}}}
+	f := build(t, []results.Part{p}, "S1")
+	if errs := results.Validate(f, results.Catalog{}); f.Status != results.Error || len(errs) != 0 {
+		t.Errorf("status %q, %v", f.Status, errs)
+	}
+	if err := checkSchema(t, f); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestASyntheticR0WithAnyOtherCodeIsRefused(t *testing.T) {
 	cases := map[string]results.Requirement{
 		"another built-in code": {ID: "S1.R0", Status: results.Fail, Code: "rq.http.refused", Params: map[string]any{"service": "app"}},

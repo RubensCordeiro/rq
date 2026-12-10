@@ -20,6 +20,7 @@ type Engine interface {
 	Exec(ctx context.Context, container string, o ExecOpts) (exit int, err error)
 	Network(ctx context.Context, op NetOp, network, container string) error
 	Inspect(ctx context.Context, container string) (ContainerInfo, error)
+	Kill(ctx context.Context, container string) error
 	Projects(ctx context.Context) ([]ProjectInfo, error)
 }
 

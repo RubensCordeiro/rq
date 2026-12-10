@@ -32,7 +32,7 @@ type description struct {
 
 func describe(cfg Config, m Manifest) description {
 	return description{
-		RunBudgetMs: runBudget(m).Milliseconds(),
+		RunBudgetMs: m.RunBudget().Milliseconds(),
 		Stages:      describeStages(m, cfg.Stages),
 		AntiCheat:   describeStages(m, cfg.AntiCheat),
 		Extensions:  describeStages(m, cfg.Extensions),

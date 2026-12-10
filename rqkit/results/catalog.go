@@ -45,6 +45,7 @@ var builtin = []BuiltinMessage{
 	{"rq.error.machine_too_slow", "this machine is too slow or busy for timing check {req:id}"},
 	{"rq.error.tester_timeout", "the Tester itself ran out of time in {req:id}"},
 	{"rq.error.tester_panic", "the Tester crashed in {req:id}"},
+	{"rq.error.stage_killed", "The Tester ran over its time and was stopped"},
 	{"rq.error.channel_undeclared", "channel {channel:id} is not listed in the manifest"},
 	{"rq.exec.unreachable", "could not reach {machine:id} over SSH on port 2222"},
 	{"rq.exec.file_missing", "could not read the file {path:id}"},
@@ -212,7 +213,7 @@ func Validate(f File, c Catalog) []error {
 var syntheticID = regexp.MustCompile(`^S[0-9]+\.R0$`)
 
 // R0 is the Requirement rq writes itself when a Stage never reaches the Tester.
-var syntheticCodes = []string{"rq.start.not_healthy", "rq.start.oom", "rq.integrity.image_modified"}
+var syntheticCodes = []string{"rq.start.not_healthy", "rq.start.oom", "rq.integrity.image_modified", "rq.error.stage_killed"}
 
 func validateCode(r Requirement, c Catalog) error {
 	if syntheticID.MatchString(r.ID) && !slices.Contains(syntheticCodes, r.Code) {

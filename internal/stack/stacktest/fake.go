@@ -46,6 +46,7 @@ type Fake struct {
 	NetworkErr  error
 	Inspections map[string]stack.ContainerInfo
 	InspectErr  error
+	KillErr     error
 	ProjectList []stack.ProjectInfo
 	ProjectsErr error
 }
@@ -151,6 +152,11 @@ func (f *Fake) Inspect(_ context.Context, container string) (stack.ContainerInfo
 		return stack.ContainerInfo{}, fmt.Errorf("no such container: %s", container)
 	}
 	return info, nil
+}
+
+func (f *Fake) Kill(_ context.Context, container string) error {
+	f.record(Call{Method: "Kill", Container: container})
+	return f.KillErr
 }
 
 func (f *Fake) Projects(context.Context) ([]stack.ProjectInfo, error) {

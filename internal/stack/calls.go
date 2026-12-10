@@ -57,6 +57,17 @@ func (c *CLI) Network(ctx context.Context, op NetOp, network, container string) 
 	return err
 }
 
+// Kill also removes the container. One that is already gone is not an error.
+func (c *CLI) Kill(ctx context.Context, container string) error {
+	// An ended container cannot be killed but may still have to be removed.
+	_, _ = c.output(ctx, "kill", container)
+	_, err := c.output(ctx, "rm", "-f", container)
+	if err != nil && (strings.Contains(err.Error(), "No such container") || strings.Contains(err.Error(), "is already in progress")) {
+		return nil
+	}
+	return err
+}
+
 const inspectFormat = `{"image":{{json .Image}},"state":{{json .State.Status}},"oomKilled":{{json .State.OOMKilled}},` +
 	`"health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}""{{end}},"labels":{{json .Config.Labels}}}`
 

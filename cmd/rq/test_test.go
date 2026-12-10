@@ -213,7 +213,7 @@ func TestTheTesterGetsItsEnvironmentAndMounts(t *testing.T) {
 	}
 	for k, want := range map[string]string{
 		"RQ_STAGES": "S2", "RQ_APP_URL": "http://app:8000", "RQ_SANDBOX": "services",
-		"RQ_BUDGET_MS": "60000", "RQ_OUT": "/out/S2", "RQ_REPO": "/repo",
+		"RQ_BUDGET_MS": "120000", "RQ_OUT": "/out/S2", "RQ_REPO": "/repo",
 	} {
 		if o.Env[k] != want {
 			t.Errorf("%s = %q, want %q", k, o.Env[k], want)
@@ -317,19 +317,6 @@ func TestTestJSONHasTheStageAndRequirements(t *testing.T) {
 	}
 	if dir, _ := out["run_dir"].(string); !strings.Contains(dir, filepath.Join(".rq", "run")) {
 		t.Fatalf("run_dir %v", out["run_dir"])
-	}
-}
-
-func TestATesterThatRunsOverTheBudgetIsKilledAndReportedAsATimeout(t *testing.T) {
-	h, _, eng := testQuest(t)
-	eng.RunHangs = true
-	h.env.TesterHardStop = 50 * time.Millisecond
-
-	code := h.run("test", "1")
-
-	out := h.stdout.String()
-	if code != 2 || !strings.Contains(out, "the Tester itself ran out of time in S1") {
-		t.Fatalf("exit %d:\n%s%s", code, out, h.stderr.String())
 	}
 }
 

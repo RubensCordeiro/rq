@@ -37,20 +37,27 @@ type Env struct {
 	FreeDisk func(dir string) (int64, error)
 	LookPath func(name string) (string, error)
 
-	TesterHardStop time.Duration
-	ResetBudget    time.Duration
-	Git            func(ctx context.Context, dir string, args ...string) error
-	Server         *url.URL
-	ServerSrc      string
-	API            func(*url.URL) Server
-	ConfigDir      string
-	CacheDir       string
-	Repo           practice.Repo
-	Quest          string
-	JSON           bool
-	Verbose        bool
-	NoColor        bool
-	stopped        *[]string
+	After       func(d time.Duration) <-chan time.Time
+	ResetBudget time.Duration
+	Git         func(ctx context.Context, dir string, args ...string) error
+	Server      *url.URL
+	ServerSrc   string
+	API         func(*url.URL) Server
+	ConfigDir   string
+	CacheDir    string
+	Repo        practice.Repo
+	Quest       string
+	JSON        bool
+	Verbose     bool
+	NoColor     bool
+	stopped     *[]string
+}
+
+func (e Env) after(d time.Duration) <-chan time.Time {
+	if e.After != nil {
+		return e.After(d)
+	}
+	return time.After(d)
 }
 
 func (e Env) engine() stack.Engine {

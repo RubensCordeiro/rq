@@ -124,12 +124,13 @@ func (q Quest) Services() ([]string, error) {
 	return qy.Services, nil
 }
 
-type Machine struct{ Name, IP string }
+type Machine struct{ Name, IP, Mem string }
 
 type lab struct {
 	Subnet   string `yaml:"subnet"`
 	Machines map[string]struct {
-		IP string `yaml:"ip"`
+		IP  string `yaml:"ip"`
+		Mem string `yaml:"mem"`
 	} `yaml:"machines"`
 }
 
@@ -160,7 +161,7 @@ func (q Quest) Machines() ([]Machine, error) {
 	}
 	var machines []Machine
 	for _, name := range slices.Sorted(maps.Keys(l.Machines)) {
-		machines = append(machines, Machine{Name: name, IP: l.Machines[name].IP})
+		machines = append(machines, Machine{Name: name, IP: l.Machines[name].IP, Mem: l.Machines[name].Mem})
 	}
 	return machines, nil
 }
