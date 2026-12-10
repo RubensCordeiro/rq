@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	rqmanifest "github.com/RubensCordeiro/rq/rqkit/manifest"
 	"github.com/RubensCordeiro/rq/rqkit/results"
 	"go.yaml.in/yaml/v3"
 )
@@ -121,36 +122,16 @@ func (q Quest) Requires() (Requires, error) {
 	return qy.Requires, nil
 }
 
-type Stage struct {
-	ID   string `yaml:"id"`
-	Name string `yaml:"name"`
-}
-
-type Challenge struct {
-	ID               string  `yaml:"id"`
-	Title            string  `yaml:"title"`
-	ChallengeVersion string  `yaml:"challenge_version"`
-	Stages           []Stage `yaml:"stages"`
-}
-
-func (c Challenge) StageIDs() []string {
-	ids := make([]string, len(c.Stages))
-	for i, s := range c.Stages {
-		ids[i] = s.ID
-	}
-	return ids
-}
-
-func (q Quest) Challenge() (Challenge, error) {
+func (q Quest) Challenge() (rqmanifest.Manifest, error) {
 	data, err := os.ReadFile(filepath.Join(q.Dir, "challenge", "challenge.yml"))
 	if err != nil {
-		return Challenge{}, fmt.Errorf("cannot read quests/%s/challenge/challenge.yml: %v", q.Folder, err)
+		return rqmanifest.Manifest{}, fmt.Errorf("cannot read quests/%s/challenge/challenge.yml: %w", q.Folder, err)
 	}
-	var c Challenge
-	if err := yaml.Unmarshal(data, &c); err != nil {
-		return Challenge{}, fmt.Errorf("quests/%s/challenge/challenge.yml is not valid: %v", q.Folder, err)
+	m, err := rqmanifest.Read(data)
+	if err != nil {
+		return rqmanifest.Manifest{}, fmt.Errorf("quests/%s/challenge/challenge.yml is not valid: %w", q.Folder, err)
 	}
-	return c, nil
+	return m, nil
 }
 
 func (q Quest) Messages() (results.Catalog, error) {

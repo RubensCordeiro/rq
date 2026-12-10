@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"go.yaml.in/yaml/v3"
+	"github.com/RubensCordeiro/rq/rqkit/manifest"
 )
 
 const (
@@ -17,23 +17,15 @@ const (
 
 var requirementID = regexp.MustCompile(`^S[0-9]+\.R[0-9]+$`)
 
-type Manifest struct {
-	ID               string   `yaml:"id"`
-	ChallengeVersion string   `yaml:"challenge_version"`
-	Kind             string   `yaml:"kind"`
-	Channels         []string `yaml:"channels"`
-	Stages           []struct {
-		ID string `yaml:"id"`
-	} `yaml:"stages"`
-}
+type Manifest = manifest.Manifest
 
 func parseManifest(raw []byte) (Manifest, error) {
-	var m Manifest
 	if strings.TrimSpace(string(raw)) == "" {
-		return m, fmt.Errorf("the Tester has no embedded manifest")
+		return Manifest{}, fmt.Errorf("the Tester has no embedded manifest")
 	}
-	if err := yaml.Unmarshal(raw, &m); err != nil {
-		return m, fmt.Errorf("the embedded manifest is not valid YAML: %w", err)
+	m, err := manifest.Read(raw)
+	if err != nil {
+		return m, fmt.Errorf("the embedded manifest is not valid: %w", err)
 	}
 	return m, nil
 }
@@ -49,9 +41,6 @@ func checkTester(cfg Config, m Manifest) []string {
 	var problems []string
 	inManifest := map[string]bool{}
 	for _, s := range m.Stages {
-		if inManifest[s.ID] {
-			problems = append(problems, fmt.Sprintf("the manifest lists Stage %s twice", s.ID))
-		}
 		inManifest[s.ID] = true
 	}
 	inCode := map[string]bool{}
