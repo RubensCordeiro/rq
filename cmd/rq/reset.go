@@ -65,22 +65,30 @@ func confirmReset(ctx context.Context, env Env) error {
 	if !env.StdinTTY {
 		return playerError("%s\nRun it again with --yes.", resetWarning)
 	}
-	fmt.Fprintf(env.Stderr, "%s\nReset the lab? [y/N] ", resetWarning)
-	answer, err := readLine(ctx, env.Stdin)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	answer, err := ask(ctx, env, resetWarning+"\nReset the lab? [y/N] ")
+	if err != nil {
+		return err
 	}
-	if err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("cannot read your answer: %w", err)
-	}
-	if answer == "" {
-		return playerError("no answer; run it again with --yes")
-	}
-	switch strings.ToLower(strings.TrimSpace(answer)) {
+	switch strings.ToLower(answer) {
 	case "y", "yes":
 		return nil
 	}
 	return playerError("nothing was reset")
+}
+
+func ask(ctx context.Context, env Env, question string) (string, error) {
+	fmt.Fprint(env.Stderr, question)
+	answer, err := readLine(ctx, env.Stdin)
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", fmt.Errorf("cannot read your answer: %w", err)
+	}
+	if answer == "" {
+		return "", playerError("no answer; run it again with --yes")
+	}
+	return strings.TrimSpace(answer), nil
 }
 
 // A read from a terminal cannot be cancelled, so on Ctrl-C it is left behind.

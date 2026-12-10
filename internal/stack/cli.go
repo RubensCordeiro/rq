@@ -79,7 +79,7 @@ func (c *CLI) Up(ctx context.Context, p Project, o UpOpts) error {
 func (c *CLI) Down(ctx context.Context, p Project, volumes bool) error {
 	var rest []string
 	if volumes {
-		rest = append(rest, "-v")
+		rest = append(rest, "-v", "--remove-orphans")
 	}
 	_, out, exit, err := c.compose(ctx, p, "down", rest...)
 	if err != nil || exit == 0 {
