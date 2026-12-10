@@ -39,16 +39,6 @@ func firstStageFails() map[string]stageRun {
 	return runs
 }
 
-func describeCalls(f *stacktest.Fake) []stacktest.Call {
-	var out []stacktest.Call
-	for _, c := range runCalls(f) {
-		if slices.Equal(c.Run.Args, []string{"describe"}) {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
 func TestAFailedStageRunsDescribeOnceAndListsTheStagesThatDidNotRun(t *testing.T) {
 	h, repo, eng := testQuest(t)
 	testerWithDescribe(t, eng, firstStageFails(), describeOutput, 0)
@@ -59,7 +49,7 @@ func TestAFailedStageRunsDescribeOnceAndListsTheStagesThatDidNotRun(t *testing.T
 	if code != 1 || !strings.Contains(out, "\nS2 not run: an earlier Stage failed\nfail: 0 of 2 Stages") {
 		t.Fatalf("exit %d:\n%s%s", code, out, h.stderr.String())
 	}
-	calls := describeCalls(eng)
+	calls := callsWith(eng, "describe")
 	if len(calls) != 1 || calls[0].Run.Service != "test" || !slices.Equal(calls[0].Project.Profiles, []string{"test"}) {
 		t.Fatalf("describe calls %+v", calls)
 	}
@@ -110,7 +100,7 @@ func TestAnUnreadableDescribeLeavesTheEntriesOutAndSaysSoOnce(t *testing.T) {
 	}
 }
 
-func TestDescribeRunsOnlyWhenAStageFailedAndStagesRemain(t *testing.T) {
+func TestNoStageIsListedAsNotRunUnlessOneFailedAndStagesRemain(t *testing.T) {
 	lastFails := bothPass()
 	bad := stagePart("S2", results.Fail, failReq("S2.R1", "wrong", ""))
 	lastFails["S2"] = stageRun{&bad, 1}
@@ -133,9 +123,6 @@ func TestDescribeRunsOnlyWhenAStageFailedAndStagesRemain(t *testing.T) {
 
 			h.run(c.args...)
 
-			if n := len(describeCalls(eng)); n != 0 {
-				t.Errorf("describe ran %d times", n)
-			}
 			if out := h.stdout.String(); strings.Contains(out, "not run") {
 				t.Errorf("stdout lists a skipped Stage:\n%s", out)
 			}

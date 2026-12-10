@@ -200,7 +200,7 @@ func TestCtrlCKillsTheTesterWritesNoResultAndExits130(t *testing.T) {
 	}
 	dir := t.TempDir()
 	running := filepath.Join(dir, "running")
-	writeFile(t, filepath.Join(dir, "docker"), "#!/bin/sh\n"+rest+" \"$@\" || exit\ncase \" $* \" in *' run '*) touch "+running+"; sleep 20 ;; esac\n")
+	writeFile(t, filepath.Join(dir, "docker"), "#!/bin/sh\n"+rest+" \"$@\" || exit\ncase \" $* \" in *' describe '*) ;; *' run '*) touch "+running+"; sleep 20 ;; esac\n")
 	if err := os.Chmod(filepath.Join(dir, "docker"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -275,14 +275,14 @@ func TestAStaleTesterOfThisProjectIsRemovedBeforeTheNextRun(t *testing.T) {
 		case "Kill":
 			order = append(order, "kill "+c.Container)
 		case "Run":
-			order = append(order, "run")
+			order = append(order, "run "+strings.Join(c.Run.Args, " "))
 		case "Ps":
 			if c.Project.Name != labProject {
 				t.Errorf("looked in %s", c.Project.Name)
 			}
 		}
 	}
-	if want := []string{"kill rq-run-0123456789abcdef", "run"}; !slices.Equal(order, want) {
+	if want := []string{"kill rq-run-0123456789abcdef", "run describe", "run "}; !slices.Equal(order, want) {
 		t.Errorf("order %q, want %q", order, want)
 	}
 }
@@ -305,7 +305,10 @@ func TestCtrlCThatAlsoEndsTheTesterStillWritesNoResult(t *testing.T) {
 		h, repo, eng := labTestQuest(t)
 		ctx, cancel := context.WithCancel(context.Background())
 		ended := make(chan struct{})
-		eng.RunFunc = func(stack.RunOpts) (int, error) {
+		eng.RunFunc = func(o stack.RunOpts) (int, error) {
+			if len(o.Args) > 0 {
+				return 0, nil
+			}
 			defer close(ended)
 			cancel()
 			return 130, nil
