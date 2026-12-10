@@ -78,4 +78,7 @@ var (
 	MsgTesterTimeout      = builtinMsg("rq.error.tester_timeout")
 	MsgTesterPanic        = builtinMsg("rq.error.tester_panic")
 	MsgChannelUndeclared  = builtinMsg("rq.error.channel_undeclared")
+	MsgExecUnreachable    = builtinMsg("rq.exec.unreachable")
+	MsgExecHostkey        = builtinMsg("rq.error.exec_hostkey")
+	MsgExecAuth           = builtinMsg("rq.error.exec_auth")
 )

@@ -120,6 +120,9 @@ func TestEveryBuiltinRqCodeRendersWithSampleParameters(t *testing.T) {
 		{"rq.error.tester_timeout", map[string]any{"req": "S1.R2"}, "the Tester itself ran out of time in S1.R2"},
 		{"rq.error.tester_panic", map[string]any{"req": "S1.R2"}, "the Tester crashed in S1.R2"},
 		{"rq.error.channel_undeclared", map[string]any{"channel": "sql"}, "channel sql is not listed in the manifest"},
+		{"rq.exec.unreachable", map[string]any{"machine": "box"}, "could not reach box over SSH on port 2222"},
+		{"rq.error.exec_hostkey", map[string]any{"machine": "box"}, "the host key of box does not match known_hosts"},
+		{"rq.error.exec_auth", map[string]any{"machine": "box"}, "box refused the Tester's SSH key"},
 	}
 	for _, c := range cases {
 		got, err := results.Render(results.Catalog{}, c.code, c.params, "en")
@@ -172,6 +175,9 @@ func TestBuiltinCodesKeepTheirParameterNamesAndKinds(t *testing.T) {
 		"rq.error.tester_timeout":     {"req": "id"},
 		"rq.error.tester_panic":       {"req": "id"},
 		"rq.error.channel_undeclared": {"channel": "id"},
+		"rq.exec.unreachable":         {"machine": "id"},
+		"rq.error.exec_hostkey":       {"machine": "id"},
+		"rq.error.exec_auth":          {"machine": "id"},
 	}
 	built := results.Builtin()
 	if len(built) != len(golden) {

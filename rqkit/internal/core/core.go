@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"os"
 	"runtime/debug"
@@ -95,6 +96,7 @@ type T struct {
 	builtins Builtins
 	env      map[string]string
 	limit    time.Duration
+	scope    *scope
 
 	mu        sync.Mutex
 	detail    []string
@@ -158,6 +160,33 @@ func Enter(t *T, channel string, target Target) (leave func()) {
 }
 
 func Env(t *T, key string) string { return t.env[key] }
+
+type scope struct {
+	mu     sync.Mutex
+	values map[string]io.Closer
+	order  []io.Closer
+}
+
+func (s *scope) close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := len(s.order) - 1; i >= 0; i-- {
+		_ = s.order[i].Close()
+	}
+}
+
+func Shared[V io.Closer](t *T, key string, open func() V) V {
+	s := t.scope
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if v, ok := s.values[key]; ok {
+		return v.(V)
+	}
+	v := open()
+	s.values[key] = v
+	s.order = append(s.order, v)
+	return v
+}
 
 func FailTimeout(t *T) {
 	t.Fail(t.builtins.Timeout, P{"limit": int(t.limit.Milliseconds())})
@@ -286,10 +315,12 @@ func runStages(cfg Config, env runEnv, m Manifest) int {
 		}
 	}
 
+	sc := &scope{values: map[string]io.Closer{}}
+	defer sc.close()
 	status := results.Pass
 	var stages []results.PartStage
 	for _, id := range ids {
-		ps, st := runStage(cfg, env, m, byID[id])
+		ps, st := runStage(cfg, env, m, sc, byID[id])
 		stages = append(stages, ps)
 		status = worse(status, st)
 		if st != results.Pass {
@@ -299,10 +330,10 @@ func runStages(cfg Config, env runEnv, m Manifest) int {
 	return finish(status, stages)
 }
 
-func runStage(cfg Config, env runEnv, m Manifest, s Stage) (results.PartStage, results.Status) {
+func runStage(cfg Config, env runEnv, m Manifest, sc *scope, s Stage) (results.PartStage, results.Status) {
 	ps := results.PartStage{ID: s.ID, Title: s.Title, Status: results.Pass, Requirements: []results.PartRequirement{}}
 	for _, r := range s.Requirements {
-		pr := runRequirement(cfg, env, m, r)
+		pr := runRequirement(cfg, env, m, sc, r)
 		ps.Requirements = append(ps.Requirements, pr)
 		ps.Status = worse(ps.Status, pr.Status)
 		if pr.Status == results.Error {
@@ -319,11 +350,11 @@ func worse(a, b results.Status) results.Status {
 	return a
 }
 
-func runRequirement(cfg Config, env runEnv, m Manifest, r Requirement) results.PartRequirement {
+func runRequirement(cfg Config, env runEnv, m Manifest, sc *scope, r Requirement) results.PartRequirement {
 	limit := timeoutOf(r)
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	t := &T{id: r.ID, seed: env.seed, ctx: ctx, manifest: m, builtins: cfg.Builtins, env: cfg.Env, limit: limit}
+	t := &T{id: r.ID, seed: env.seed, ctx: ctx, manifest: m, builtins: cfg.Builtins, env: cfg.Env, limit: limit, scope: sc}
 	begin := time.Now()
 	grace := cfg.Grace
 	if grace == 0 {
