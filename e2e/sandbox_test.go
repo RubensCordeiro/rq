@@ -3,6 +3,7 @@
 package e2e_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,11 +17,27 @@ const labProject = "rq-fixture-lab"
 
 func buildRQ(t *testing.T) string {
 	t.Helper()
+	refuseNextToRealQuests(t)
 	path := filepath.Join(t.TempDir(), "rq")
 	if out, err := exec.Command("go", "build", "-o", path, "../cmd/rq").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v: %s", err, out)
 	}
 	return path
+}
+
+// The real rq binary removes every other Quest's containers to make room, the developer's own included.
+func refuseNextToRealQuests(t *testing.T) {
+	t.Helper()
+	out, code := docker(t, ".", nil, "compose", "ls", "-a", "--format", "json")
+	var projects []struct{ Name string }
+	if err := json.Unmarshal([]byte(out), &projects); code != 0 || err != nil {
+		t.Fatalf("docker compose ls: exit %d, %v: %s", code, err, out)
+	}
+	for _, p := range projects {
+		if strings.HasPrefix(p.Name, "rq-") && !strings.HasPrefix(p.Name, "rq-test-") && p.Name != labProject {
+			t.Fatalf("this test would remove the containers of %s; run `rq clean` or `docker compose -p %s down` first", p.Name, p.Name)
+		}
+	}
 }
 
 type practiceRepo struct{ dir, rqPath string }

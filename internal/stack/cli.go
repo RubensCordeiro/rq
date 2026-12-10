@@ -96,6 +96,30 @@ func (c *CLI) Stop(ctx context.Context, p Project, services ...string) error {
 	return &CommandError{Op: "stop", Exit: exit, Tail: tailLines(out, logTailLines)}
 }
 
+func (c *CLI) RemoveProject(ctx context.Context, name string) error {
+	filter := "label=" + projectLabel + name
+	containers, err := c.output(ctx, "ps", "-aq", "--filter", filter)
+	if err != nil {
+		return err
+	}
+	if ids := strings.Fields(containers); len(ids) > 0 {
+		if _, err := c.output(ctx, append([]string{"stop"}, ids...)...); err != nil {
+			return err
+		}
+		if _, err := c.output(ctx, append([]string{"rm"}, ids...)...); err != nil {
+			return err
+		}
+	}
+	networks, err := c.output(ctx, "network", "ls", "-q", "--filter", filter)
+	if err != nil {
+		return err
+	}
+	if ids := strings.Fields(networks); len(ids) > 0 {
+		_, err = c.output(ctx, append([]string{"network", "rm"}, ids...)...)
+	}
+	return err
+}
+
 func (c *CLI) Run(ctx context.Context, p Project, o RunOpts) (int, error) {
 	rest := []string{"--rm", "--no-deps", "-T"}
 	keys := make([]string, 0, len(o.Env))

@@ -107,6 +107,7 @@ func parseArgs(args []string) parsed {
 func run(ctx context.Context, args []string, env Env) int {
 	p := parseArgs(args)
 	env.JSON = p.g.json
+	env.stopped = new([]string)
 	if p.err != nil {
 		return finish(ctx, env, Report{}, p.err)
 	}
@@ -172,6 +173,9 @@ func finish(ctx context.Context, env Env, report Report, err error) int {
 		obj := map[string]any{}
 		for k, v := range report.Fields {
 			obj[k] = v
+		}
+		if len(*env.stopped) > 0 {
+			obj["stopped"] = *env.stopped
 		}
 		obj["ok"] = code == exitOK
 		obj["exit"] = code

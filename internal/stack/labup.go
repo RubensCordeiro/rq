@@ -21,6 +21,9 @@ const (
 func (s Stack) KnownHostsFile() string { return filepath.Join(s.keysDir(), "known_hosts") }
 
 func (s Stack) UpLab(ctx context.Context, p Project, wait time.Duration) error {
+	if err := s.MakeRoom(ctx, p.Name); err != nil {
+		return err
+	}
 	p, err := s.prepareLab(p)
 	if err != nil {
 		return err

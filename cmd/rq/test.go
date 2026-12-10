@@ -115,6 +115,10 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		return Report{}, err
 	}
 
+	if err := newStack(env, eng, q).MakeRoom(ctx, q.project.Name); err != nil {
+		return Report{}, err
+	}
+
 	id, err := randomHex(24)
 	if err != nil {
 		return Report{}, err

@@ -21,6 +21,7 @@ import (
 type Stack struct {
 	UID, GID    int
 	ResetBudget time.Duration
+	Removed     func(project string)
 
 	engine Engine
 	repo   practice.Repo
@@ -28,7 +29,7 @@ type Stack struct {
 }
 
 func NewStack(engine Engine, repo practice.Repo, quest practice.Quest) Stack {
-	return Stack{UID: os.Getuid(), GID: os.Getgid(), ResetBudget: resetBudget, engine: engine, repo: repo, quest: quest}
+	return Stack{UID: os.Getuid(), GID: os.Getgid(), ResetBudget: resetBudget, Removed: func(string) {}, engine: engine, repo: repo, quest: quest}
 }
 
 func (s Stack) keysDir() string { return filepath.Join(s.repo.Dir, ".rq", "keys", s.quest.Folder) }
