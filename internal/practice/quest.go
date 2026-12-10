@@ -103,32 +103,48 @@ func (q Quest) Services() ([]string, error) {
 
 type Machine struct{ Name, IP string }
 
-func (q Quest) Machines() ([]Machine, error) {
+type lab struct {
+	Subnet   string `yaml:"subnet"`
+	Machines map[string]struct {
+		IP string `yaml:"ip"`
+	} `yaml:"machines"`
+}
+
+func (q Quest) lab() (lab, error) {
 	data, err := os.ReadFile(filepath.Join(q.Dir, "quest.yml"))
 	if err != nil {
-		return nil, fmt.Errorf("cannot read quests/%s/quest.yml: %v", q.Folder, err)
+		return lab{}, fmt.Errorf("cannot read quests/%s/quest.yml: %v", q.Folder, err)
 	}
 	var qy struct {
 		Sandbox struct {
 			Kind string `yaml:"kind"`
 		} `yaml:"sandbox"`
-		Lab struct {
-			Machines map[string]struct {
-				IP string `yaml:"ip"`
-			} `yaml:"machines"`
-		} `yaml:"lab"`
+		Lab lab `yaml:"lab"`
 	}
 	if err := yaml.Unmarshal(data, &qy); err != nil {
-		return nil, fmt.Errorf("quests/%s/quest.yml is not valid: %v", q.Folder, err)
+		return lab{}, fmt.Errorf("quests/%s/quest.yml is not valid: %v", q.Folder, err)
 	}
 	if qy.Sandbox.Kind != "lab" {
-		return nil, nil
+		return lab{}, nil
+	}
+	return qy.Lab, nil
+}
+
+func (q Quest) Machines() ([]Machine, error) {
+	l, err := q.lab()
+	if err != nil {
+		return nil, err
 	}
 	var machines []Machine
-	for _, name := range slices.Sorted(maps.Keys(qy.Lab.Machines)) {
-		machines = append(machines, Machine{Name: name, IP: qy.Lab.Machines[name].IP})
+	for _, name := range slices.Sorted(maps.Keys(l.Machines)) {
+		machines = append(machines, Machine{Name: name, IP: l.Machines[name].IP})
 	}
 	return machines, nil
+}
+
+func (q Quest) LabSubnet() (string, error) {
+	l, err := q.lab()
+	return l.Subnet, err
 }
 
 type Requires struct {

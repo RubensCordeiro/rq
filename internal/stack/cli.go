@@ -139,6 +139,17 @@ func (c *CLI) Ps(ctx context.Context, p Project) ([]Container, error) {
 	return parsePs([]byte(out))
 }
 
+func (c *CLI) Logs(ctx context.Context, p Project, service string, lines int) (string, error) {
+	out, errOut, exit, err := c.compose(ctx, p, "logs", "--no-color", "--no-log-prefix", "--tail", strconv.Itoa(lines), service)
+	if err != nil {
+		return "", err
+	}
+	if exit != 0 {
+		return "", &CommandError{Op: "logs", Exit: exit, Tail: tailLines(errOut, logTailLines)}
+	}
+	return out, nil
+}
+
 func (c *CLI) Version(ctx context.Context) (EngineInfo, error) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		return EngineInfo{}, &Problem{Kind: DockerMissing}

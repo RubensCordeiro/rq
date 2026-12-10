@@ -26,12 +26,14 @@ type Fake struct {
 	calls []Call
 
 	UpErr      error
+	UpFunc     func(stack.Project, stack.UpOpts) error
 	DownErr    error
 	StopErr    error
 	RunFunc    func(stack.RunOpts) (int, error)
 	RunHangs   bool
 	Containers []stack.Container
 	PsErr      error
+	LogsOf     map[string]string
 	Info       stack.EngineInfo
 	VersionErr error
 	HostInfo   stack.HostInfo
@@ -63,6 +65,9 @@ func (f *Fake) record(c Call) {
 
 func (f *Fake) Up(_ context.Context, p stack.Project, o stack.UpOpts) error {
 	f.record(Call{Method: "Up", Project: p, Up: o})
+	if f.UpFunc != nil {
+		return f.UpFunc(p, o)
+	}
 	return f.UpErr
 }
 
@@ -91,6 +96,11 @@ func (f *Fake) Run(ctx context.Context, p stack.Project, o stack.RunOpts) (int, 
 func (f *Fake) Ps(_ context.Context, p stack.Project) ([]stack.Container, error) {
 	f.record(Call{Method: "Ps", Project: p})
 	return f.Containers, f.PsErr
+}
+
+func (f *Fake) Logs(_ context.Context, p stack.Project, service string, _ int) (string, error) {
+	f.record(Call{Method: "Logs", Project: p, Container: service})
+	return f.LogsOf[service], nil
 }
 
 func (f *Fake) Version(context.Context) (stack.EngineInfo, error) {

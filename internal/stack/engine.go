@@ -12,6 +12,7 @@ type Engine interface {
 	Stop(ctx context.Context, p Project, services ...string) error
 	Run(ctx context.Context, p Project, o RunOpts) (exit int, err error)
 	Ps(ctx context.Context, p Project) ([]Container, error)
+	Logs(ctx context.Context, p Project, service string, lines int) (string, error)
 	Version(ctx context.Context) (EngineInfo, error)
 	Host(ctx context.Context) (HostInfo, error)
 	DiskUsage(ctx context.Context) (map[string]int64, error)
