@@ -8,6 +8,8 @@ import (
 	"runtime/debug"
 	"syscall"
 	"time"
+
+	"golang.org/x/term"
 )
 
 var version = "dev"
@@ -31,6 +33,7 @@ func realMain() int {
 		Cwd:       cwd,
 		Now:       time.Now,
 		Pid:       os.Getpid(),
+		StdinTTY:  term.IsTerminal(int(os.Stdin.Fd())),
 		StdoutTTY: isTerminal(os.Stdout),
 		Build:     Build{Version: version, Commit: commitFromBuildInfo(), Go: runtime.Version()},
 	})
