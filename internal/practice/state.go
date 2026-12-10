@@ -21,7 +21,7 @@ type State struct {
 type QuestState struct {
 	KitSHA256        string
 	ChallengeVersion string
-	StagesPassed     []string
+	Stages           map[string]string
 	LastRun          *LastRun
 	extra            map[string]json.RawMessage
 }
@@ -46,28 +46,25 @@ func (s *State) Quest(id string) *QuestState {
 
 func (q *QuestState) Installed(kitSHA256, challengeVersion string) {
 	if q.ChallengeVersion != challengeVersion {
-		q.StagesPassed = nil
+		q.Stages = nil
 	}
 	q.KitSHA256 = kitSHA256
 	q.ChallengeVersion = challengeVersion
 }
 
-func (q *QuestState) RecordRun(challengeVersion string, gate []string, passed map[string]bool, last LastRun) {
-	all := map[string]bool{}
-	if q.ChallengeVersion == challengeVersion {
-		for _, id := range q.StagesPassed {
-			all[id] = true
-		}
+func (q QuestState) StagesFor(challengeVersion string) map[string]string {
+	if q.ChallengeVersion != challengeVersion {
+		return nil
 	}
-	maps.Copy(all, passed)
-	list := []string{}
-	for _, id := range gate {
-		if all[id] {
-			list = append(list, id)
-		}
-	}
+	return q.Stages
+}
+
+func (q *QuestState) RecordRun(challengeVersion string, ran map[string]string, last LastRun) {
+	all := map[string]string{}
+	maps.Copy(all, q.StagesFor(challengeVersion))
+	maps.Copy(all, ran)
 	q.ChallengeVersion = challengeVersion
-	q.StagesPassed = list
+	q.Stages = all
 	q.LastRun = &last
 }
 
@@ -127,7 +124,7 @@ func (q *QuestState) UnmarshalJSON(data []byte) error {
 	extra, err := splitKnown(data, map[string]any{
 		"kit_sha256":        &q.KitSHA256,
 		"challenge_version": &q.ChallengeVersion,
-		"stages_passed":     &q.StagesPassed,
+		"stages":            &q.Stages,
 		"last_run":          &q.LastRun,
 	})
 	q.extra = extra
@@ -138,7 +135,7 @@ func (q QuestState) MarshalJSON() ([]byte, error) {
 	return joinKnown(q.extra, []field{
 		{"kit_sha256", q.KitSHA256, q.KitSHA256 != ""},
 		{"challenge_version", q.ChallengeVersion, q.ChallengeVersion != ""},
-		{"stages_passed", q.StagesPassed, q.StagesPassed != nil},
+		{"stages", q.Stages, q.Stages != nil},
 		{"last_run", q.LastRun, q.LastRun != nil},
 	})
 }

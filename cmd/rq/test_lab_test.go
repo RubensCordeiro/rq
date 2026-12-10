@@ -189,7 +189,7 @@ func TestTheLabIsResetBeforeEveryStageButNotRecreatedRightAfterUp(t *testing.T) 
 		s1, s2 := labPart("S1", results.Pass, passReq("S1.R1")), labPart("S2", results.Pass, passReq("S2.R1"))
 		testerByStage(t, eng, map[string]stageRun{"S1": {&s1, 0}, "S2": {&s2, 0}})
 
-		if code := h.run("test", "--no-submit"); code != 0 {
+		if code := h.run("test", "--all", "--no-submit"); code != 0 {
 			t.Fatalf("exit %d:\n%s%s", code, h.stdout.String(), h.stderr.String())
 		}
 
@@ -262,7 +262,7 @@ func TestLabTestJSONHasTheStageRequirementsAndMachines(t *testing.T) {
 
 	out := h.json()
 	stages, _ := out["stages"].([]any)
-	if len(stages) != 1 {
+	if len(stages) != 2 {
 		t.Fatalf("json %v", out)
 	}
 	s1, _ := stages[0].(map[string]any)

@@ -53,7 +53,7 @@ func TestAFailedStageRunsDescribeOnceAndListsTheStagesThatDidNotRun(t *testing.T
 	h, repo, eng := testQuest(t)
 	testerWithDescribe(t, eng, firstStageFails(), describeOutput, 0)
 
-	code := h.run("test")
+	code := h.run("test", "--all")
 
 	out := h.stdout.String()
 	if code != 1 || !strings.Contains(out, "\nS2 not run: an earlier Stage failed\nfail: 0 of 2 Stages") {
@@ -95,7 +95,7 @@ func TestAnUnreadableDescribeLeavesTheEntriesOutAndSaysSoOnce(t *testing.T) {
 				return c.exit, c.err
 			}
 
-			code := h.run("test")
+			code := h.run("test", "--all")
 
 			out := h.stdout.String()
 			if code != 1 || strings.Count(out, "Could not list the Stages that did not run.\n") != 1 ||
@@ -120,11 +120,11 @@ func TestDescribeRunsOnlyWhenAStageFailedAndStagesRemain(t *testing.T) {
 		args []string
 		runs map[string]stageRun
 	}{
-		"every Stage passes":        {[]string{"test"}, bothPass()},
+		"every Stage passes":        {[]string{"test", "--all"}, bothPass()},
 		"one selected Stage passes": {[]string{"test", "1"}, bothPass()},
 		"one selected Stage fails":  {[]string{"test", "1"}, firstStageFails()},
-		"the last Stage fails":      {[]string{"test"}, lastFails},
-		"a Stage ends in error":     {[]string{"test"}, firstErrors},
+		"the last Stage fails":      {[]string{"test", "--all"}, lastFails},
+		"a Stage ends in error":     {[]string{"test", "--all"}, firstErrors},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -156,7 +156,7 @@ func TestTestJSONListsTheStagesThatDidNotRun(t *testing.T) {
 	h, _, eng := testQuest(t)
 	testerWithDescribe(t, eng, firstStageFails(), describeOutput, 0)
 
-	h.run("test", "--json")
+	h.run("test", "--all", "--json")
 
 	out := h.json()
 	stages, _ := out["stages"].([]any)
