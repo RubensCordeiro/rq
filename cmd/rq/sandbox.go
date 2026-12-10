@@ -5,14 +5,12 @@ import (
 	"flag"
 	"fmt"
 	"net"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"time"
 
+	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/internal/stack"
-	"go.yaml.in/yaml/v3"
 )
 
 const defaultWaitSeconds = 60
@@ -48,7 +46,7 @@ var startCommand = command{
 }
 
 type questStack struct {
-	folder   string
+	quest    practice.Quest
 	project  stack.Project
 	sandbox  []string
 	hasApp   bool
@@ -104,7 +102,7 @@ func runStart(ctx context.Context, env Env, args Args) (Report, error) {
 		return Report{}, err
 	}
 	if !q.hasApp {
-		return Report{}, playerError("quests/%s has no challenge folder, so there is no app to start", q.folder)
+		return Report{}, playerError("quests/%s has no challenge folder, so there is no app to start", q.quest.Folder)
 	}
 	eng, err := readyEngine(ctx, env)
 	if err != nil {
@@ -168,30 +166,22 @@ func appURLOf(containers []stack.Container) string {
 }
 
 func loadQuestStack(env Env, args Args) (questStack, error) {
-	folder, err := resolveQuestFolder(env)
+	quest, err := env.Repo.ResolveQuest(env.Quest, env.Cwd)
 	if err != nil {
 		return questStack{}, err
 	}
-	dir := filepath.Join(env.RepoDir, "quests", folder)
-	data, err := os.ReadFile(filepath.Join(dir, "quest.yml"))
+	services, err := quest.Services()
 	if err != nil {
-		return questStack{}, &ExitError{Code: exitFault, Msg: fmt.Sprintf("cannot read quests/%s/quest.yml: %v", folder, err), Err: err}
+		return questStack{}, err
 	}
-	var qy struct {
-		Services []string `yaml:"services"`
-	}
-	if err := yaml.Unmarshal(data, &qy); err != nil {
-		return questStack{}, &ExitError{Code: exitFault, Msg: fmt.Sprintf("quests/%s/quest.yml is not valid: %v", folder, err), Err: err}
-	}
-	info, err := os.Stat(filepath.Join(dir, "challenge"))
 	return questStack{
-		folder: folder,
+		quest: quest,
 		project: stack.Project{
-			Name:  "rq-" + folder,
-			Files: []string{filepath.Join(dir, "compose.yml")},
+			Name:  "rq-" + quest.Folder,
+			Files: []string{quest.ComposeFile()},
 		},
-		sandbox:  qy.Services,
-		hasApp:   err == nil && info.IsDir(),
+		sandbox:  services,
+		hasApp:   quest.HasChallenge(),
 		waitTime: time.Duration(args.WaitTimeout) * time.Second,
 	}, nil
 }

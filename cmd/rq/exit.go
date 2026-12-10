@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/RubensCordeiro/rq/internal/practice"
 )
 
 const (
@@ -30,9 +32,12 @@ func playerError(format string, args ...any) error {
 
 func exitCodeOf(ctx context.Context, err error) (int, string) {
 	var ee *ExitError
+	var pe *practice.PlayerError
 	switch {
 	case errors.As(err, &ee):
 		return ee.Code, ee.Msg
+	case errors.As(err, &pe):
+		return exitPlayer, pe.Msg
 	case ctx.Err() != nil || errors.Is(err, context.Canceled):
 		return exitInterrupted, "interrupted"
 	default:

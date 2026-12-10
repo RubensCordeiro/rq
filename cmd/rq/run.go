@@ -6,9 +6,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/RubensCordeiro/rq/internal/practice"
 )
 
 type command struct {
@@ -135,14 +136,14 @@ func execute(ctx context.Context, env Env, g globals, cmd *command, args Args) (
 	env.ServerSrc = source
 
 	if cmd.needsRepo || cmd.needsLock {
-		dir, err := findRepo(env.Cwd, g.repo)
+		repo, err := practice.Find(env.Cwd, g.repo)
 		if err != nil {
 			return Report{}, err
 		}
-		env.RepoDir = dir
+		env.Repo = repo
 	}
 	if cmd.needsLock {
-		release, err := acquireLock(filepath.Join(env.RepoDir, ".rq", "lock"), env.Pid)
+		release, err := env.Repo.Lock(env.Pid)
 		if err != nil {
 			return Report{}, err
 		}

@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/rqkit/catalog"
 	"github.com/klauspost/compress/zstd"
 )
@@ -285,7 +286,7 @@ func TestQuestStartOutsideAPracticeRepoExitsOne(t *testing.T) {
 func TestQuestStartTakesTheRepoLock(t *testing.T) {
 	s := newQuestSite(t)
 	h, repo := questHarness(t, s)
-	release, err := acquireLock(filepath.Join(repo, ".rq", "lock"), 99)
+	release, err := practice.Repo{Dir: repo}.Lock(99)
 	if err != nil {
 		t.Fatal(err)
 	}

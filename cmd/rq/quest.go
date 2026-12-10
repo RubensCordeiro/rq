@@ -5,15 +5,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/RubensCordeiro/rq/internal/kits"
+	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/rqkit/catalog"
-	"go.yaml.in/yaml/v3"
 )
 
 var questCommand = command{
@@ -38,12 +37,12 @@ func runQuest(ctx context.Context, env Env, args Args) (Report, error) {
 }
 
 func questStart(ctx context.Context, env Env, name, lang string) (Report, error) {
-	if _, err := os.Lstat(filepath.Join(env.RepoDir, "quests", kits.FolderName(name))); err == nil {
-		return Report{}, playerError("quests/%s is already started, use rq update", kits.FolderName(name))
+	if env.Repo.IsStarted(name) {
+		return Report{}, playerError("quests/%s is already started, use rq update", practice.FolderName(name))
 	}
 	if lang == "" {
 		var err error
-		if lang, err = playLanguage(env.RepoDir); err != nil {
+		if lang, err = env.Repo.PlayLanguage(); err != nil {
 			return Report{}, err
 		}
 	}
@@ -82,7 +81,7 @@ func questStart(ctx context.Context, env Env, name, lang string) (Report, error)
 		Entry:       entry,
 		Lang:        lang,
 		CacheDir:    env.CacheDir,
-		RepoDir:     env.RepoDir,
+		Repo:        env.Repo,
 	})
 	if err != nil {
 		return Report{}, kitsError(err)
@@ -121,18 +120,6 @@ func kitsError(err error) error {
 	return &ExitError{Code: code, Msg: ke.Msg, Err: err}
 }
 
-func playLanguage(repo string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(repo, "rq.yml"))
-	if err != nil {
-		return "", playerError("cannot read rq.yml: %v", err)
-	}
-	var cfg practiceConfig
-	if err := yaml.Unmarshal(data, &cfg); err != nil || cfg.PlayLanguage == "" {
-		return "", playerError("rq.yml has no play_language")
-	}
-	return cfg.PlayLanguage, nil
-}
-
 func findQuest(cat catalog.Catalog, name string) (catalog.Entry, error) {
 	var ids []string
 	for _, e := range cat.Entries {
@@ -140,7 +127,7 @@ func findQuest(cat catalog.Catalog, name string) (catalog.Entry, error) {
 			continue
 		}
 		ids = append(ids, e.Slug)
-		if e.Slug == name || kits.FolderName(e.Slug) == name {
+		if e.Slug == name || practice.FolderName(e.Slug) == name {
 			return e, nil
 		}
 	}

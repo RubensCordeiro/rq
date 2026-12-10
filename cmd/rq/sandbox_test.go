@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/internal/stack"
 	"github.com/RubensCordeiro/rq/internal/stack/stacktest"
 )
@@ -248,7 +249,7 @@ func TestDockerNotReachableExitsTwoWithTheEngineMessage(t *testing.T) {
 
 func TestASecondCommandWhileTheLockIsHeldExitsOne(t *testing.T) {
 	h, repo, eng := startedQuest(t, noServices)
-	release, err := acquireLock(filepath.Join(repo, ".rq", "lock"), 99)
+	release, err := practice.Repo{Dir: repo}.Lock(99)
 	if err != nil {
 		t.Fatal(err)
 	}

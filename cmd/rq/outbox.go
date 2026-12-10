@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/RubensCordeiro/rq/internal/fsx"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/RubensCordeiro/rq/internal/kits"
+	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/rqkit/results"
 )
 
@@ -49,16 +48,7 @@ func (r runFile) startedAt() time.Time {
 	return t
 }
 
-func outboxDir(repo string) string {
-	return filepath.Join(repo, ".rq", "outbox")
-}
-
-func listOutbox(repo string) []string {
-	files, _ := filepath.Glob(filepath.Join(outboxDir(repo), "*.json"))
-	return files
-}
-
-func enqueue(repo, runPath, nonce string) (string, error) {
+func enqueue(repo practice.Repo, runPath, nonce string) (string, error) {
 	rf, err := readRunFile(runPath)
 	if err != nil {
 		return "", err
@@ -69,17 +59,10 @@ func enqueue(repo, runPath, nonce string) (string, error) {
 	if nonce == "" || nonce != filepath.Base(nonce) {
 		return "", &ExitError{Code: exitFault, Msg: fmt.Sprintf("%s has no usable nonce", runPath)}
 	}
-	dest := filepath.Join(outboxDir(repo), nonce+".json")
-	if filepath.Clean(runPath) == dest {
-		return dest, nil
+	if filepath.Clean(runPath) == repo.OutboxFile(nonce) {
+		return runPath, nil
 	}
-	if err := os.MkdirAll(outboxDir(repo), 0o755); err != nil {
-		return "", &ExitError{Code: exitFault, Msg: fmt.Sprintf("cannot create the outbox: %v", err), Err: err}
-	}
-	if err := fsx.WriteAtomic(dest, rf.bytes, 0o644); err != nil {
-		return "", &ExitError{Code: exitFault, Msg: fmt.Sprintf("cannot write the outbox: %v", err), Err: err}
-	}
-	return dest, nil
+	return repo.Enqueue(nonce, rf.bytes)
 }
 
 type flushResult struct {
@@ -93,18 +76,6 @@ func (r flushResult) text() string { return strings.Join(r.lines, "\n") }
 
 func (r flushResult) fields() map[string]any {
 	return map[string]any{"sent": r.sent, "kept": r.kept}
-}
-
-func messagesFor(repo, challenge string) (results.Catalog, error) {
-	path := filepath.Join(repo, "quests", kits.FolderName(challenge), "challenge", "tester", "messages.en.json")
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return results.Catalog{}, nil
-	}
-	c, err := results.ReadCatalog(path)
-	if err != nil {
-		return results.Catalog{}, fault(fmt.Errorf("cannot read %s: %w", path, err))
-	}
-	return c, nil
 }
 
 func flush(ctx context.Context, env Env, paths []string) (flushResult, error) {
@@ -147,7 +118,7 @@ func flush(ctx context.Context, env Env, paths []string) (flushResult, error) {
 			out = out.reject(exitFault, fmt.Sprintf("Not sent: %s is an error run. Fix the cause and run rq test again.", name))
 			continue
 		}
-		cat, err := messagesFor(env.RepoDir, rf.file.Challenge)
+		cat, err := env.Repo.QuestFolder(rf.file.Challenge).Messages()
 		if err != nil {
 			return out, err
 		}
@@ -213,7 +184,7 @@ func runSubmit(ctx context.Context, env Env, args Args) (Report, error) {
 	if len(args.Pos) > 1 {
 		return Report{}, playerError("usage: rq submit [nonce|file]")
 	}
-	paths := listOutbox(env.RepoDir)
+	paths := env.Repo.Outbox()
 	if len(args.Pos) == 1 {
 		src, err := submitSource(env, args.Pos[0])
 		if err != nil {
@@ -226,7 +197,7 @@ func runSubmit(ctx context.Context, env Env, args Args) (Report, error) {
 		if rf.file.Status == results.Error {
 			return Report{}, &ExitError{Code: exitFault, Msg: fmt.Sprintf("%s is an error run, so it is not sent", src)}
 		}
-		dest, err := enqueue(env.RepoDir, src, "")
+		dest, err := enqueue(env.Repo, src, "")
 		if err != nil {
 			return Report{}, err
 		}
@@ -245,8 +216,8 @@ func runSubmit(ctx context.Context, env Env, args Args) (Report, error) {
 func submitSource(env Env, arg string) (string, error) {
 	if nonceArg.MatchString(arg) {
 		for _, p := range []string{
-			filepath.Join(outboxDir(env.RepoDir), arg+".json"),
-			filepath.Join(env.RepoDir, ".rq", "run", arg, "results.json"),
+			env.Repo.OutboxFile(arg),
+			env.Repo.RunResults(arg),
 		} {
 			if _, err := os.Stat(p); err == nil {
 				return p, nil

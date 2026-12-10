@@ -4,23 +4,20 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/internal/stack"
 	"github.com/RubensCordeiro/rq/rqkit/results"
-	"go.yaml.in/yaml/v3"
 )
 
 const (
@@ -41,16 +38,6 @@ var testCommand = command{
 	run: runTest,
 }
 
-type challengeManifest struct {
-	ID               string `yaml:"id"`
-	Title            string `yaml:"title"`
-	ChallengeVersion string `yaml:"challenge_version"`
-	Stages           []struct {
-		ID   string `yaml:"id"`
-		Name string `yaml:"name"`
-	} `yaml:"stages"`
-}
-
 var stageArg = regexp.MustCompile(`^[Ss]?([0-9]+)$`)
 
 func runTest(ctx context.Context, env Env, args Args) (Report, error) {
@@ -62,13 +49,13 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		return Report{}, err
 	}
 	if !q.hasApp {
-		return Report{}, playerError("quests/%s has no challenge folder, so there is nothing to test", q.folder)
+		return Report{}, playerError("quests/%s has no challenge folder, so there is nothing to test", q.quest.Folder)
 	}
 	eng, err := readyEngine(ctx, env)
 	if err != nil {
 		return Report{}, err
 	}
-	man, err := readChallenge(env.RepoDir, q.folder)
+	man, err := q.quest.Challenge()
 	if err != nil {
 		return Report{}, err
 	}
@@ -76,11 +63,8 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	gate := make([]string, len(man.Stages))
-	for i, s := range man.Stages {
-		gate[i] = s.ID
-	}
-	lang, err := playLanguage(env.RepoDir)
+	gate := man.StageIDs()
+	lang, err := env.Repo.PlayLanguage()
 	if err != nil {
 		return Report{}, err
 	}
@@ -96,9 +80,8 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		seed:    id[32:],
 		started: env.Now(),
 	}
-	ri.dir = filepath.Join(env.RepoDir, ".rq", "run", ri.nonce)
-	if err := os.MkdirAll(ri.dir, 0o755); err != nil {
-		return Report{}, &ExitError{Code: exitFault, Msg: fmt.Sprintf("cannot create %s: %v", ri.dir, err), Err: err}
+	if ri.dir, err = env.Repo.NewRunDir(ri.nonce); err != nil {
+		return Report{}, err
 	}
 
 	header := fmt.Sprintf("Quest %s, challenge_version %s, Stages %s, run %s", man.ID, man.ChallengeVersion, strings.Join(stages, ", "), ri.nonce[:8])
@@ -131,14 +114,14 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		}
 		parts = append(parts, errorPart(parts, ri, o.id))
 	}
-	hashes, err := runHashes(env.RepoDir, q.folder)
+	hashes, err := q.quest.Hashes()
 	if err != nil {
 		return Report{}, err
 	}
 	file, err := results.Build(parts, results.Extra{
 		PlayLanguage: lang,
-		ConfigHash:   hashes.config,
-		RepoTreeHash: hashes.tree,
+		ConfigHash:   hashes.Config,
+		RepoTreeHash: hashes.Tree,
 		StartedAt:    ri.started.UTC().Format(time.RFC3339),
 		Gate:         gate,
 	})
@@ -148,23 +131,24 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	if err := writeErrorLog(ri.dir, outcomes); err != nil {
 		return Report{}, err
 	}
-	if err := results.Write(filepath.Join(ri.dir, "results.json"), file); err != nil {
+	resultsPath := env.Repo.RunResults(ri.nonce)
+	if err := results.Write(resultsPath, file); err != nil {
 		return Report{}, &ExitError{Code: exitFault, Msg: fmt.Sprintf("cannot write results.json: %v", err), Err: err}
 	}
-	if err := recordRun(env.RepoDir, ri, outcomes, file.Status); err != nil {
+	if err := recordRun(env.Repo, ri, outcomes, file.Status); err != nil {
 		return Report{}, err
 	}
 	report := testReport(outcomes, file, ri, env.Now().Sub(ri.started))
 	if file.Status == results.Error {
 		return report, nil
 	}
-	if _, err := enqueue(env.RepoDir, filepath.Join(ri.dir, "results.json"), ri.nonce); err != nil {
+	if _, err := enqueue(env.Repo, resultsPath, ri.nonce); err != nil {
 		return Report{}, err
 	}
 	if args.NoSubmit {
 		return report, nil
 	}
-	out, err := flush(ctx, env, listOutbox(env.RepoDir))
+	out, err := flush(ctx, env, env.Repo.Outbox())
 	if err != nil {
 		if ctx.Err() != nil {
 			return Report{}, err
@@ -215,7 +199,7 @@ func runStage(ctx context.Context, env Env, eng stack.Engine, q questStack, stag
 			"RQ_BUDGET_MS": strconv.Itoa(int(stageBudget.Milliseconds())),
 			"RQ_REPO":      "/repo",
 		},
-		Mounts: []string{ri.dir + ":/out", env.RepoDir + ":/repo:ro"},
+		Mounts: []string{ri.dir + ":/out", env.Repo.Dir + ":/repo:ro"},
 		User:   strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid()),
 		Stderr: &stderr,
 	})
@@ -238,7 +222,7 @@ const (
 )
 
 type runInfo struct {
-	man     challengeManifest
+	man     practice.Challenge
 	gate    []string
 	nonce   string
 	seed    string
@@ -438,69 +422,9 @@ func (o stageOutcome) render(b *strings.Builder) stageJSON {
 	return out
 }
 
-type runHash struct{ config, tree string }
-
-func runHashes(repo, folder string) (runHash, error) {
-	dir := filepath.Join(repo, "quests", folder)
-	var cfg bytes.Buffer
-	for _, name := range []string{"compose.yml", "versions.yml"} {
-		data, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return runHash{}, fault(fmt.Errorf("cannot read %s: %w", name, err))
-		}
-		fmt.Fprintf(&cfg, "%s\x00%d\x00", name, len(data))
-		cfg.Write(data)
-	}
-	starter, err := filepath.EvalSymlinks(filepath.Join(dir, "challenge", "starter"))
-	if err != nil {
-		return runHash{}, fault(fmt.Errorf("cannot find challenge/starter: %w", err))
-	}
-	var paths []string
-	err = filepath.WalkDir(starter, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() {
-			paths = append(paths, p)
-		}
-		return err
-	})
-	if err != nil {
-		return runHash{}, fault(fmt.Errorf("cannot read challenge/starter: %w", err))
-	}
-	slices.Sort(paths)
-	var tree bytes.Buffer
-	for _, p := range paths {
-		data, err := os.ReadFile(p)
-		if err != nil {
-			return runHash{}, fault(fmt.Errorf("cannot read %s: %w", p, err))
-		}
-		rel, err := filepath.Rel(starter, p)
-		if err != nil {
-			return runHash{}, fault(err)
-		}
-		fmt.Fprintf(&tree, "%s\x00%x\n", filepath.ToSlash(rel), sha256.Sum256(data))
-	}
-	cs, ts := sha256.Sum256(cfg.Bytes()), sha256.Sum256(tree.Bytes())
-	return runHash{config: hex.EncodeToString(cs[:]), tree: hex.EncodeToString(ts[:])}, nil
-}
-
-func readChallenge(repo, folder string) (challengeManifest, error) {
-	path := filepath.Join(repo, "quests", folder, "challenge", "challenge.yml")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return challengeManifest{}, &ExitError{Code: exitFault, Msg: fmt.Sprintf("cannot read quests/%s/challenge/challenge.yml: %v", folder, err), Err: err}
-	}
-	var m challengeManifest
-	if err := yaml.Unmarshal(data, &m); err != nil {
-		return challengeManifest{}, &ExitError{Code: exitFault, Msg: fmt.Sprintf("quests/%s/challenge/challenge.yml is not valid: %v", folder, err), Err: err}
-	}
-	return m, nil
-}
-
-func pickStages(m challengeManifest, pos []string) ([]string, error) {
+func pickStages(m practice.Challenge, pos []string) ([]string, error) {
 	if len(pos) == 0 {
-		ids := make([]string, len(m.Stages))
-		for i, s := range m.Stages {
-			ids[i] = s.ID
-		}
+		ids := m.StageIDs()
 		if len(ids) == 0 {
 			return nil, &ExitError{Code: exitFault, Msg: "challenge.yml lists no Stages"}
 		}
@@ -513,7 +437,7 @@ func pickStages(m challengeManifest, pos []string) ([]string, error) {
 	return []string{id}, nil
 }
 
-func pickStage(m challengeManifest, arg string) (string, error) {
+func pickStage(m practice.Challenge, arg string) (string, error) {
 	if sub := stageArg.FindStringSubmatch(arg); sub != nil {
 		id := "S" + sub[1]
 		for _, s := range m.Stages {
@@ -528,6 +452,17 @@ func pickStage(m challengeManifest, arg string) (string, error) {
 		fmt.Fprintf(&b, "\n  %s  %s", s.ID, s.Name)
 	}
 	return "", playerError("%s", b.String())
+}
+
+func recordRun(repo practice.Repo, ri runInfo, outcomes []stageOutcome, status results.Status) error {
+	passed := map[string]bool{}
+	for _, o := range outcomes {
+		passed[o.id] = o.passed()
+	}
+	last := practice.LastRun{Nonce: ri.nonce, Status: string(status), At: ri.started.UTC().Format(time.RFC3339)}
+	return repo.UpdateState(func(s *practice.State) {
+		s.Quest(ri.man.ID).RecordRun(ri.man.ChallengeVersion, ri.gate, passed, last)
+	})
 }
 
 func randomHex(n int) (string, error) {
