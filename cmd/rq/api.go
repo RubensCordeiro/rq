@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,7 +28,29 @@ type catalogReply struct {
 	Catalog catalog.Catalog
 }
 
+var errSiteUnreachable = errors.New("site not reachable")
+
+type submitAnswer struct {
+	Duplicate bool   `json:"duplicate"`
+	Status    string `json:"status"`
+	Quest     struct {
+		ID    string `json:"id"`
+		State string `json:"state"`
+	} `json:"quest"`
+	XP struct {
+		Awarded int `json:"awarded"`
+		Total   int `json:"total"`
+	} `json:"xp"`
+}
+
+type submitReply struct {
+	Code   int
+	Reason string
+	Answer submitAnswer
+}
+
 type Server interface {
+	SubmitResult(ctx context.Context, token string, body []byte) (submitReply, error)
 	Me(ctx context.Context, token string) (identity, error)
 	FetchCatalog(ctx context.Context, rawURL string) (catalogReply, error)
 }
@@ -36,7 +59,7 @@ func (e Env) api() Server {
 	if e.API != nil {
 		return e.API(e.Server)
 	}
-	return httpServer{base: e.Server, client: newHTTPClient(e.Server)}
+	return httpServer{base: e.Server, client: newHTTPClient(e.Server), version: e.Build.Version}
 }
 
 func displayServer(u *url.URL) string {
@@ -46,8 +69,9 @@ func displayServer(u *url.URL) string {
 }
 
 type httpServer struct {
-	base   *url.URL
-	client *http.Client
+	base    *url.URL
+	client  *http.Client
+	version string
 }
 
 func (s httpServer) Me(ctx context.Context, token string) (identity, error) {
@@ -112,6 +136,47 @@ func (s httpServer) FetchCatalog(ctx context.Context, rawURL string) (catalogRep
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&reply.Catalog); err != nil {
 		return reply, &ExitError{Code: exitOffline, Msg: fmt.Sprintf("%s sent a catalog rq cannot read", shown)}
+	}
+	return reply, nil
+}
+
+func (s httpServer) SubmitResult(ctx context.Context, token string, body []byte) (submitReply, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, displayServer(s.base)+"/api/v1/results", bytes.NewReader(body))
+	if err != nil {
+		return submitReply{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("User-Agent", "rq/"+s.version)
+
+	resp, err := s.client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return submitReply{}, ctx.Err()
+		}
+		return submitReply{}, fmt.Errorf("%w: %v", errSiteUnreachable, err)
+	}
+	defer resp.Body.Close()
+
+	reply := submitReply{Code: resp.StatusCode}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return submitReply{}, fmt.Errorf("%w: %v", errSiteUnreachable, err)
+	}
+	if resp.StatusCode == http.StatusOK {
+		if err := json.Unmarshal(data, &reply.Answer); err != nil {
+			return reply, fmt.Errorf("%s sent an answer rq cannot read: %w", displayServer(s.base), err)
+		}
+		return reply, nil
+	}
+	var failure struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(data, &failure) == nil && failure.Error != "" {
+		reply.Reason = failure.Error
+	} else {
+		reply.Reason = fmt.Sprintf("the site answered %d", resp.StatusCode)
 	}
 	return reply, nil
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/RubensCordeiro/rq/internal/fsx"
 	"io"
 	"net/http"
 	"net/url"
@@ -445,16 +446,16 @@ func apply(o Options, kit catalog.Kit, folder, staging, target string) (Result, 
 	rollback := func(err error) (Result, error) {
 		os.RemoveAll(target)
 		if manifestErr == nil {
-			writeAtomic(manifestPath, oldManifest)
+			fsx.WriteAtomic(manifestPath, oldManifest, 0o644)
 		} else {
 			os.Remove(manifestPath)
 		}
 		return Result{}, err
 	}
-	if err := writeAtomic(manifestPath, manifest); err != nil {
+	if err := fsx.WriteAtomic(manifestPath, manifest, 0o644); err != nil {
 		return rollback(newError(Fault, "cannot write .rq/manifest.json: %v", err))
 	}
-	if err := writeAtomic(filepath.Join(o.RepoDir, ".rq", "state.json"), state); err != nil {
+	if err := fsx.WriteAtomic(filepath.Join(o.RepoDir, ".rq", "state.json"), state, 0o644); err != nil {
 		return rollback(newError(Fault, "cannot write .rq/state.json: %v", err))
 	}
 	return res, nil
@@ -526,23 +527,4 @@ func mergedState(repo, slug, sha, version string) ([]byte, error) {
 		return nil, newError(Fault, "%v", err)
 	}
 	return append(out, '\n'), nil
-}
-
-func writeAtomic(file string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(file), ".write-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), file)
 }

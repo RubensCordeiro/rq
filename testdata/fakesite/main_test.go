@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -51,7 +52,7 @@ func TestMeAnswers401ForAnyOtherToken(t *testing.T) {
 const sampleCatalog = `{"schema":1,"sequence":1,"generated_at":"2026-12-09T14:03:11Z","entries":[]}`
 
 func TestServesTheCatalogAtTheKitsPath(t *testing.T) {
-	srv := httptest.NewServer(newHandler([]byte(sampleCatalog)))
+	srv := httptest.NewServer(newKitsHandler([]byte(sampleCatalog), ""))
 	t.Cleanup(srv.Close)
 	resp, err := http.Get(srv.URL + "/kits/catalog.json")
 	if err != nil {
@@ -88,5 +89,62 @@ func TestKitsFolderIsServedUnderKitsAndReplacesTheCatalogFile(t *testing.T) {
 	resp, _ := http.Get(srv.URL + "/kits/files/missing")
 	if resp.StatusCode != 404 {
 		t.Errorf("missing file: %d", resp.StatusCode)
+	}
+}
+
+func post(t *testing.T, srv *httptest.Server, token, body string) (int, map[string]any) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/results", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+func TestResultsAnswersClearedWith110XPThenDuplicateForTheSameBytes(t *testing.T) {
+	srv := httptest.NewServer(newKitsHandler([]byte(sampleCatalog), ""))
+	t.Cleanup(srv.Close)
+	body := `{"challenge":"fixture/hello-counter","status":"pass"}`
+
+	code, first := post(t, srv, "test-token", body)
+	_, again := post(t, srv, "test-token", body)
+
+	quest, _ := first["quest"].(map[string]any)
+	xp, _ := first["xp"].(map[string]any)
+	if code != 200 || first["duplicate"] != false || again["duplicate"] != true || quest["state"] != "cleared" || xp["total"] != float64(110) {
+		t.Fatalf("code %d first %v again %v", code, first, again)
+	}
+}
+
+func TestResultsForAFailingRunGivesNoXP(t *testing.T) {
+	srv := httptest.NewServer(newKitsHandler([]byte(sampleCatalog), ""))
+	t.Cleanup(srv.Close)
+
+	_, out := post(t, srv, "test-token", `{"challenge":"fixture/hello-counter","status":"fail"}`)
+
+	quest, _ := out["quest"].(map[string]any)
+	xp, _ := out["xp"].(map[string]any)
+	if out["status"] != "fail" || quest["state"] != "in_progress" || xp["total"] != float64(0) {
+		t.Fatalf("out %v", out)
+	}
+}
+
+func TestResultsRejectsAMissingTokenAndAnUnreadableBody(t *testing.T) {
+	srv := httptest.NewServer(newKitsHandler([]byte(sampleCatalog), ""))
+	t.Cleanup(srv.Close)
+
+	if code, _ := post(t, srv, "", `{}`); code != 401 {
+		t.Fatalf("no token: %d", code)
+	}
+	if code, _ := post(t, srv, "test-token", `not json`); code != 422 {
+		t.Fatalf("bad body: %d", code)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"flag"
 	"fmt"
 	"io/fs"
 	"os"
@@ -34,7 +35,10 @@ var testCommand = command{
 	summary:   "run the Stages in the Tester (rq test [N])",
 	needsRepo: true,
 	needsLock: true,
-	run:       runTest,
+	flags: func(fs *flag.FlagSet, a *Args) {
+		fs.BoolVar(&a.NoSubmit, "no-submit", false, "")
+	},
+	run: runTest,
 }
 
 type challengeManifest struct {
@@ -150,7 +154,32 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	if err := recordRun(env.RepoDir, ri, outcomes, file.Status); err != nil {
 		return Report{}, err
 	}
-	return testReport(outcomes, file, ri, env.Now().Sub(ri.started)), nil
+	report := testReport(outcomes, file, ri, env.Now().Sub(ri.started))
+	if file.Status == results.Error {
+		return report, nil
+	}
+	if _, err := enqueue(env.RepoDir, filepath.Join(ri.dir, "results.json"), ri.nonce); err != nil {
+		return Report{}, err
+	}
+	if args.NoSubmit {
+		return report, nil
+	}
+	out, err := flush(ctx, env, listOutbox(env.RepoDir))
+	if err != nil {
+		if ctx.Err() != nil {
+			return Report{}, err
+		}
+		var ee *ExitError
+		msg := err.Error()
+		if errors.As(err, &ee) {
+			msg = ee.Msg
+		}
+		report.Text += "\nNot sent: " + msg + ". Run rq submit to try again."
+		return report, nil
+	}
+	report.Text += "\n" + out.text()
+	report.Fields["submit"] = out.fields()
+	return report, nil
 }
 
 func runStage(ctx context.Context, env Env, eng stack.Engine, q questStack, stage string, ri runInfo) (stageOutcome, error) {
