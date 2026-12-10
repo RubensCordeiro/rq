@@ -49,6 +49,11 @@ func TestSchemaAcceptsEveryGoodSample(t *testing.T) {
 			}
 		}
 	}
+	for _, f := range files(t, "../testdata/catalog/signed/catalog.json") {
+		if err := check(t, schemas.Catalog, f); err != nil {
+			t.Errorf("schema disagrees with sample: %v", err)
+		}
+	}
 	for _, f := range files(t, "../testdata/part/*.json") {
 		if err := check(t, schemas.Results, f); err != nil {
 			t.Errorf("schema disagrees with sample: %v", err)
