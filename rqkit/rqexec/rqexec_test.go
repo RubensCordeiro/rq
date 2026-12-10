@@ -43,7 +43,7 @@ func startServer(t *testing.T, lab *sshtest.Lab, h sshtest.Handler) *sshtest.Ser
 }
 
 func reply(code int, out string) sshtest.Handler {
-	return func(_ string, stdout, _ io.Writer, _ <-chan struct{}) int {
+	return func(_ string, _ io.Reader, stdout, _ io.Writer, _ <-chan struct{}) int {
 		_, _ = io.WriteString(stdout, out)
 		return code
 	}
@@ -81,7 +81,7 @@ func runCheck(t *testing.T, lab *sshtest.Lab, timeout time.Duration, check func(
 func TestACommandThatExitsThreeReturnsExitCodeThreeAndNoFailure(t *testing.T) {
 	lab := newLab(t)
 	cmds := make(chan string, 1)
-	s := startServer(t, lab, func(cmd string, stdout, stderr io.Writer, _ <-chan struct{}) int {
+	s := startServer(t, lab, func(cmd string, _ io.Reader, stdout, stderr io.Writer, _ <-chan struct{}) int {
 		cmds <- cmd
 		_, _ = io.WriteString(stdout, "out")
 		_, _ = io.WriteString(stderr, "err")
@@ -100,7 +100,7 @@ func TestACommandThatExitsThreeReturnsExitCodeThreeAndNoFailure(t *testing.T) {
 	if r.ExitCode != 3 || string(r.Stdout) != "out" || string(r.Stderr) != "err" || r.Duration <= 0 || r.TimedOut || r.Truncated {
 		t.Fatalf("result %+v", r)
 	}
-	if c := <-cmds; c != `'sh' '-c' 'exit 3'` {
+	if c := <-cmds; c != `sudo -n -u player -H bash -lc ''\''sh'\'' '\''-c'\'' '\''exit 3'\'''` {
 		t.Fatalf("command sent %q", c)
 	}
 }
@@ -186,7 +186,7 @@ func TestThreeRefusedDialsInFiveSecondsFailTheRequirementWithExecUnreachable(t *
 		}
 	}()
 	addr := l.Addr().(*net.TCPAddr)
-	lab.Machines["box"] = sshtest.Machine{Host: addr.IP.String(), Port: addr.Port, User: "tester"}
+	lab.Machines["box"] = sshtest.Machine{Host: addr.IP.String(), Port: addr.Port, User: "tester", As: []string{"player"}}
 	start := time.Now()
 	code, got := runCheck(t, lab, 10*time.Second, func(t *rqkit.T) {
 		rqexec.On(t, "box").Run(rqexec.Cmd{Argv: []string{"true"}})
@@ -205,7 +205,7 @@ func TestThreeRefusedDialsInFiveSecondsFailTheRequirementWithExecUnreachable(t *
 func TestOutputOverOneMegabyteIsCutAndMarkedTruncated(t *testing.T) {
 	lab := newLab(t)
 	big := bytes.Repeat([]byte("x"), 1<<20+500)
-	s := startServer(t, lab, func(_ string, stdout, stderr io.Writer, _ <-chan struct{}) int {
+	s := startServer(t, lab, func(_ string, _ io.Reader, stdout, stderr io.Writer, _ <-chan struct{}) int {
 		_, _ = stdout.Write(big)
 		_, _ = stderr.Write(big)
 		return 0
@@ -226,7 +226,7 @@ func TestOutputOverOneMegabyteIsCutAndMarkedTruncated(t *testing.T) {
 }
 
 func hang(stopped chan<- struct{}) sshtest.Handler {
-	return func(_ string, stdout, _ io.Writer, stop <-chan struct{}) int {
+	return func(_ string, _ io.Reader, stdout, _ io.Writer, stop <-chan struct{}) int {
 		_, _ = io.WriteString(stdout, "started")
 		select {
 		case <-stop:
@@ -451,7 +451,7 @@ func TestAHungConnectionFailsWithExecUnreachableAndIsNotReused(t *testing.T) {
 	s := startServer(t, lab, reply(0, "hi"))
 	b := startBlackhole(t, net.JoinHostPort(s.Host, strconv.Itoa(s.Port)))
 	addr := b.l.Addr().(*net.TCPAddr)
-	lab.Machines["box"] = sshtest.Machine{Host: addr.IP.String(), Port: addr.Port, User: "tester"}
+	lab.Machines["box"] = sshtest.Machine{Host: addr.IP.String(), Port: addr.Port, User: "tester", As: []string{"player"}}
 	if err := lab.Trust(addr.IP.String(), addr.Port, s.HostKey); err != nil {
 		t.Fatal(err)
 	}

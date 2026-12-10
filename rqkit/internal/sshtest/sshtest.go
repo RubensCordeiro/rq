@@ -19,7 +19,7 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
-type Handler func(cmd string, stdout, stderr io.Writer, stop <-chan struct{}) int
+type Handler func(cmd string, stdin io.Reader, stdout, stderr io.Writer, stop <-chan struct{}) int
 
 type Server struct {
 	Host    string
@@ -173,7 +173,7 @@ func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 		}
 		_ = req.Reply(true, nil)
 		go func() {
-			code := s.handler(payload.Command, ch, ch.Stderr(), stop)
+			code := s.handler(payload.Command, ch, ch, ch.Stderr(), stop)
 			status := make([]byte, 4)
 			binary.BigEndian.PutUint32(status, uint32(code))
 			_, _ = ch.SendRequest("exit-status", false, status)

@@ -8,12 +8,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -23,6 +27,8 @@ import (
 )
 
 const channel = "exec"
+
+var envName = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
 
 type Machine struct {
 	t    *rqkit.T
@@ -70,6 +76,9 @@ func (p *pool) slot(name string) *slot {
 type Cmd struct {
 	Argv    []string
 	Script  string
+	As      string
+	Env     map[string]string
+	Stdin   []byte
 	Timeout time.Duration
 }
 
@@ -83,9 +92,10 @@ type Result struct {
 }
 
 type machineConfig struct {
-	Host string `json:"host"`
-	Port int    `json:"port"`
-	User string `json:"user"`
+	Host string   `json:"host"`
+	Port int      `json:"port"`
+	User string   `json:"user"`
+	As   []string `json:"as"`
 }
 
 type execConfig struct {
@@ -266,6 +276,18 @@ func knownAlgorithms(hostKeys ssh.HostKeyCallback, addr string, remote net.Addr)
 const defaultTimeout = 10 * time.Second
 
 func (m *Machine) Run(c Cmd) Result {
+	if c.As == "" {
+		c.As = asPlayer
+	}
+	m.allow(c.As)
+	if (len(c.Argv) == 0) == (c.Script == "") {
+		misuse(m.t, "set exactly one of Argv and Script")
+	}
+	for name := range c.Env {
+		if !envName.MatchString(name) {
+			misuse(m.t, "env name %q must match %s", name, envName)
+		}
+	}
 	leave := core.Enter(m.t, channel, core.Player)
 	defer leave()
 	stdout, stderr := &capped{}, &capped{}
@@ -274,7 +296,7 @@ func (m *Machine) Run(c Cmd) Result {
 		timeout = defaultTimeout
 	}
 	start := time.Now()
-	client, s := m.start(command(c), stdout, stderr)
+	client, s := m.start(command(c), c.Stdin, stdout, stderr)
 	defer func() { _ = s.Close() }()
 	done := make(chan error, 1)
 	go func() { done <- s.Wait() }()
@@ -310,6 +332,41 @@ func (m *Machine) Run(c Cmd) Result {
 	return r
 }
 
+const (
+	asPlayer = "player"
+	asTester = "tester"
+	asRoot   = "root"
+)
+
+func (m *Machine) allow(as string) {
+	if as == asTester || (as == asPlayer || as == asRoot) && slices.Contains(m.mc.As, as) {
+		return
+	}
+	m.t.Error(rqkit.MsgExecAsRefused, rqkit.P{"machine": m.name, "as": as})
+}
+
+func (m *Machine) ReadFile(path string) []byte {
+	r := m.Run(Cmd{Argv: []string{"cat", "--", path}})
+	if r.ExitCode != 0 {
+		m.t.Logf("rqexec: %s: %s", m.name, r.Stderr)
+		m.t.Fail(rqkit.MsgExecFileMissing, rqkit.P{"path": shorten(path)})
+	}
+	return r.Stdout
+}
+
+const maxParam = 64
+
+func shorten(path string) string {
+	if len(path) <= maxParam {
+		return path
+	}
+	tail := path[len(path)-maxParam+3:]
+	for tail != "" && !utf8.RuneStart(tail[0]) {
+		tail = tail[1:]
+	}
+	return "..." + tail
+}
+
 func stopCommand(s *ssh.Session) {
 	_ = s.Signal(ssh.SIGKILL)
 	_ = s.Close()
@@ -325,10 +382,10 @@ type opened struct {
 	execSent bool
 }
 
-func (m *Machine) start(cmd string, stdout, stderr *capped) (*ssh.Client, *ssh.Session) {
+func (m *Machine) start(cmd string, stdin []byte, stdout, stderr *capped) (*ssh.Client, *ssh.Session) {
 	client := m.connect(m.pool())
 	for redialed := false; ; redialed = true {
-		o := m.open(client, cmd, stdout, stderr)
+		o := m.open(client, cmd, stdin, stdout, stderr)
 		if o.err == nil {
 			return client, o.s
 		}
@@ -340,7 +397,7 @@ func (m *Machine) start(cmd string, stdout, stderr *capped) (*ssh.Client, *ssh.S
 	}
 }
 
-func (m *Machine) open(client *ssh.Client, cmd string, stdout, stderr *capped) opened {
+func (m *Machine) open(client *ssh.Client, cmd string, stdin []byte, stdout, stderr *capped) opened {
 	ch := make(chan opened, 1)
 	go func() {
 		s, err := client.NewSession()
@@ -350,11 +407,22 @@ func (m *Machine) open(client *ssh.Client, cmd string, stdout, stderr *capped) o
 		}
 		s.Stdout = stdout
 		s.Stderr = stderr
+		// Not s.Stdin: Wait would report EOF when the command exits without reading it all.
+		in, err := s.StdinPipe()
+		if err != nil {
+			_ = s.Close()
+			ch <- opened{err: err}
+			return
+		}
 		if err := s.Start(cmd); err != nil {
 			_ = s.Close()
 			ch <- opened{err: err, execSent: true}
 			return
 		}
+		go func() {
+			_, _ = in.Write(stdin)
+			_ = in.Close()
+		}()
 		ch <- opened{s: s, execSent: true}
 	}()
 	timer := time.NewTimer(openTimeout)
@@ -406,12 +474,31 @@ func (c *capped) result() ([]byte, bool) {
 }
 
 func command(c Cmd) string {
-	if c.Script != "" {
-		return c.Script
+	script := c.Script
+	if script == "" {
+		words := make([]string, len(c.Argv))
+		for i, a := range c.Argv {
+			words[i] = quote(a)
+		}
+		script = strings.Join(words, " ")
 	}
-	quoted := make([]string, len(c.Argv))
-	for i, a := range c.Argv {
-		quoted[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+	line := "bash -lc " + quote(script)
+	if len(c.Env) > 0 {
+		env := "env "
+		for _, name := range slices.Sorted(maps.Keys(c.Env)) {
+			env += quote(name+"="+c.Env[name]) + " "
+		}
+		line = env + line
 	}
-	return strings.Join(quoted, " ")
+	switch c.As {
+	case asTester:
+		return line
+	case asRoot:
+		return "sudo -n " + line
+	}
+	return "sudo -n -u player -H " + line
+}
+
+func quote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
