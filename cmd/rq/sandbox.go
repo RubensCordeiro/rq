@@ -7,6 +7,7 @@ import (
 	"net"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/RubensCordeiro/rq/internal/practice"
@@ -49,8 +50,10 @@ type questStack struct {
 	quest    practice.Quest
 	project  stack.Project
 	sandbox  []string
+	machines []practice.Machine
 	hasApp   bool
 	waitTime time.Duration
+	waitSet  bool
 }
 
 func (q questStack) profiles(extra ...string) stack.Project {
@@ -69,6 +72,9 @@ func runSandbox(ctx context.Context, env Env, args Args) (Report, error) {
 	q, err := loadQuestStack(env, args)
 	if err != nil {
 		return Report{}, err
+	}
+	if args.Pos[0] == "up" && len(q.machines) > 0 {
+		return labUp(ctx, env, q)
 	}
 	if args.Pos[0] == "up" && len(q.sandbox) == 0 {
 		return Report{Text: "This Quest has no Sandbox services.", Fields: q.fields("")}, nil
@@ -102,6 +108,13 @@ func runStart(ctx context.Context, env Env, args Args) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
+	if len(q.machines) > 0 {
+		r, err := labUp(ctx, env, q)
+		if err == nil {
+			r.Text += "\nYour code is in challenge/starter, mounted at /work. Run rq box for a shell."
+		}
+		return r, err
+	}
 	if !q.hasApp {
 		return Report{}, playerError("quests/%s has no challenge folder, so there is no app to start", q.quest.Folder)
 	}
@@ -131,6 +144,30 @@ func runStart(ctx context.Context, env Env, args Args) (Report, error) {
 		text = "App is up: " + appURL
 	}
 	return Report{Text: text, Fields: q.fields(appURL)}, nil
+}
+
+func labUp(ctx context.Context, env Env, q questStack) (Report, error) {
+	eng, err := readyEngine(ctx, env)
+	if err != nil {
+		return Report{}, err
+	}
+	warnLowMemory(ctx, env, eng, q.quest)
+	s := stack.NewStack(eng, env.Repo, q.quest)
+	var wait time.Duration
+	if q.waitSet {
+		wait = q.waitTime
+	}
+	if err := s.UpLab(ctx, q.profiles(), wait); err != nil {
+		return Report{}, err
+	}
+	var lines []string
+	machines := []map[string]any{}
+	for _, m := range q.machines {
+		lines = append(lines, fmt.Sprintf("%s up %s", m.Name, m.IP))
+		machines = append(machines, map[string]any{"name": m.Name, "address": m.IP, "status": "up"})
+	}
+	fields := map[string]any{"project": q.project.Name, "machines": machines, "known_hosts": s.KnownHostsFile()}
+	return Report{Text: strings.Join(lines, "\n"), Fields: fields}, nil
 }
 
 func readyEngine(ctx context.Context, env Env) (stack.Engine, error) {
@@ -178,6 +215,10 @@ func loadQuestStack(env Env, args Args) (questStack, error) {
 	if err != nil {
 		return questStack{}, err
 	}
+	machines, err := quest.Machines()
+	if err != nil {
+		return questStack{}, err
+	}
 	return questStack{
 		quest: quest,
 		project: stack.Project{
@@ -185,7 +226,9 @@ func loadQuestStack(env Env, args Args) (questStack, error) {
 			Files: []string{quest.ComposeFile()},
 		},
 		sandbox:  services,
+		machines: machines,
 		hasApp:   quest.HasChallenge(),
 		waitTime: time.Duration(args.WaitTimeout) * time.Second,
+		waitSet:  args.WaitSet,
 	}, nil
 }

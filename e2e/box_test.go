@@ -333,3 +333,44 @@ func TestBoxComesBackAfterARestart(t *testing.T) {
 		t.Errorf("through the door: %q", got)
 	}
 }
+
+func TestPlayerTakesTheOwnerOfWorkSoPlayerCanWriteItAndTesterCannot(t *testing.T) {
+	for _, owner := range []string{"1000", "1234", "1001"} {
+		t.Run(owner, func(t *testing.T) {
+			name := startBox(t, "--tmpfs", "/work:uid="+owner+",gid="+owner+",mode=755")
+			waitReady(t, name)
+
+			if got := strings.TrimSpace(mustInBox(t, name, "id -u player")); got != owner {
+				t.Errorf("player is uid %s, want %s", got, owner)
+			}
+			if out, code := docker(t, ".", nil, "exec", "-u", "player", name, "touch", "/work/p"); code != 0 {
+				t.Errorf("player cannot write /work: %s", out)
+			}
+			if out, code := docker(t, ".", nil, "exec", "-u", "tester", name, "touch", "/work/t"); code == 0 {
+				t.Errorf("tester wrote /work: %s", out)
+			}
+			if out, code := docker(t, ".", nil, "exec", "-u", "player", name, "test", "-O", "/home/player/.bashrc"); code != 0 {
+				t.Errorf("player does not own its home: %s", out)
+			}
+		})
+	}
+}
+
+func TestBoxRefusesAWorkOwnedByAnotherUserOfTheImage(t *testing.T) {
+	name := startBox(t, "--tmpfs", "/work:uid=65534,gid=65534,mode=755")
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		out, _ := docker(t, ".", nil, "inspect", "-f", "{{.State.Status}}", name)
+		if strings.TrimSpace(out) == "exited" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the box is still %s", out)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	logs, _ := docker(t, ".", nil, "logs", name)
+	if !strings.Contains(logs, "/work is owned by uid 65534, which is nobody in the box") {
+		t.Errorf("logs: %s", logs)
+	}
+}

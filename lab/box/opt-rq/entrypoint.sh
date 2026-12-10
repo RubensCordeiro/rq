@@ -5,6 +5,23 @@ mkdir -p /run/rq /run/sshd
 # /run is not a tmpfs here, so a restarted container still has the old ready file.
 rm -f /run/rq/ready
 
+# On Linux /work keeps the host user's uid, so player takes that uid to write it, and tester must not share it.
+if [ -d /work ]; then
+	owner=$(stat -c %u /work)
+	if [ "$owner" != 0 ] && [ "$owner" != "$(id -u player)" ]; then
+		holder=$(getent passwd "$owner" | cut -d: -f1 || true)
+		if [ "$holder" = tester ]; then
+			free=2000
+			while getent passwd "$free" >/dev/null; do free=$((free + 1)); done
+			usermod -u "$free" tester
+		elif [ -n "$holder" ]; then
+			echo "rq: /work is owned by uid $owner, which is $holder in the box; give it to your own user and try again" >&2
+			exit 1
+		fi
+		usermod -u "$owner" player
+	fi
+fi
+
 echo 'tester ALL=(player) NOPASSWD: ALL' > /etc/sudoers.d/rq-tester
 if [[ ,${RQ_TESTER_SUDO:-player}, == *,root,* ]]; then
 	echo 'tester ALL=(root) NOPASSWD: ALL' >> /etc/sudoers.d/rq-tester
