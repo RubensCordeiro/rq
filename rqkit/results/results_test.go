@@ -41,8 +41,8 @@ func roundTrip[T any](t *testing.T, path string) {
 
 func TestEveryResultsSampleReadsAndWritesBackEqual(t *testing.T) {
 	files, _ := filepath.Glob("../testdata/results/*.json")
-	if len(files) != 4 {
-		t.Fatalf("want 4 results samples, found %d", len(files))
+	if len(files) != 6 {
+		t.Fatalf("want 6 results samples, found %d", len(files))
 	}
 	for _, f := range files {
 		roundTrip[results.File](t, f)
@@ -60,6 +60,22 @@ func TestPassSampleHasTheFullShape(t *testing.T) {
 	}
 	if f.Status != results.Pass || f.Integrity != "ok" {
 		t.Errorf("status %q integrity %q", f.Status, f.Integrity)
+	}
+}
+
+func TestModifiedAndSyntheticR0SamplesAreValidFailures(t *testing.T) {
+	cases := map[string]string{"modified.json": "modified", "synthetic-r0.json": "ok"}
+	for name, integrity := range cases {
+		f, err := results.Read("../testdata/results/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Status != results.Fail || f.Integrity != integrity {
+			t.Errorf("%s: status %q integrity %q", name, f.Status, f.Integrity)
+		}
+		if errs := results.Validate(f, sampleCatalog()); len(errs) != 0 {
+			t.Errorf("%s: %v", name, errs)
+		}
 	}
 }
 

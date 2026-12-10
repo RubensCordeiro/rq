@@ -77,6 +77,7 @@ var (
 	MsgNotRunEarlierStage = builtinMsg("rq.not_run.earlier_stage")
 	MsgNotRunBudget       = builtinMsg("rq.not_run.budget")
 	MsgNotRunMachine      = builtinMsg("rq.not_run.machine")
+	MsgNotRunIntegrity    = builtinMsg("rq.not_run.integrity")
 	MsgTesterTimeout      = builtinMsg("rq.error.tester_timeout")
 	MsgMachineTooSlow     = builtinMsg("rq.error.machine_too_slow")
 	MsgTesterPanic        = builtinMsg("rq.error.tester_panic")

@@ -41,8 +41,36 @@
         ]
       }
     },
+    "syntheticRequirement": {
+      "if": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^S[0-9]+\\.R0$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "code": {
+            "enum": [
+              "rq.start.not_healthy",
+              "rq.start.oom",
+              "rq.integrity.image_modified"
+            ]
+          }
+        },
+        "required": [
+          "code"
+        ]
+      }
+    },
     "requirement": {
       "type": "object",
+      "$ref": "#/$defs/syntheticRequirement",
       "properties": {
         "id": {
           "type": "string",
@@ -75,6 +103,7 @@
     },
     "partRequirement": {
       "type": "object",
+      "$ref": "#/$defs/syntheticRequirement",
       "properties": {
         "id": {
           "type": "string",
@@ -351,8 +380,28 @@
       ],
       "additionalProperties": false
     },
+    "modifiedIsFail": {
+      "if": {
+        "properties": {
+          "integrity": {
+            "const": "modified"
+          }
+        },
+        "required": [
+          "integrity"
+        ]
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "const": "fail"
+          }
+        }
+      }
+    },
     "results": {
       "type": "object",
+      "$ref": "#/$defs/modifiedIsFail",
       "properties": {
         "version": {
           "const": 1
@@ -368,7 +417,10 @@
           "$ref": "#/$defs/status"
         },
         "integrity": {
-          "const": "ok"
+          "enum": [
+            "ok",
+            "modified"
+          ]
         },
         "play_language": {
           "type": "string",
@@ -445,6 +497,7 @@
     },
     "part": {
       "type": "object",
+      "$ref": "#/$defs/modifiedIsFail",
       "properties": {
         "version": {
           "const": 1
@@ -460,7 +513,10 @@
           "$ref": "#/$defs/status"
         },
         "integrity": {
-          "const": "ok"
+          "enum": [
+            "ok",
+            "modified"
+          ]
         },
         "integrity_checks": {
           "type": "array",

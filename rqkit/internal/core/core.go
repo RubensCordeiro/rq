@@ -59,11 +59,13 @@ type Builtins struct {
 	ChannelUndeclared Message
 	NotRunBudget      Message
 	NotRunMachine     Message
+	NotRunIntegrity   Message
 	MachineTooSlow    Message
 }
 
 type Config struct {
 	Manifest   []byte
+	Integrity  []Requirement
 	Stages     []Stage
 	AntiCheat  []Stage
 	Extensions []Stage
@@ -299,6 +301,11 @@ func writePart(env runEnv, m Manifest, s results.Status, stages []results.PartSt
 	part := newPart(env, m)
 	for _, ps := range stages {
 		switch {
+		case ps.ID == results.IntegrityStageID:
+			part.IntegrityChecks = append(part.IntegrityChecks, ps)
+			if anyFailed(ps) {
+				part.Integrity = results.IntegrityModified
+			}
 		case slices.Contains(m.AntiCheat, ps.ID):
 			part.AntiCheat = append(part.AntiCheat, withoutHints(ps))
 		case slices.ContainsFunc(m.Extensions, func(x manifest.Extension) bool { return x.ID == ps.ID }):
@@ -361,6 +368,25 @@ func runStages(cfg Config, env runEnv, m Manifest) int {
 	status := results.Pass
 	runLeft := runBudgetLeft(m, cfg.Env)
 	var stages []results.PartStage
+	if len(cfg.Integrity) > 0 {
+		checks := Stage{ID: results.IntegrityStageID, Title: "Integrity checks", Requirements: cfg.Integrity}
+		ps, st := runStage(cfg, env, m, sc, checks, &runLeft)
+		stages = append(stages, ps)
+		status = st
+		if anyFailed(ps) {
+			status = results.Fail
+		}
+		if st != results.Pass {
+			why := cfg.Builtins.NotRunIntegrity
+			if !anyFailed(ps) && st == results.Fail {
+				why = cfg.Builtins.NotRunBudget
+			}
+			for _, id := range ids {
+				stages = append(stages, skipped(cfg, byID[id], why))
+			}
+			return finish(status, stages)
+		}
+	}
 	for _, id := range ids {
 		ps, st := runStage(cfg, env, m, sc, byID[id], &runLeft)
 		stages = append(stages, ps)
@@ -370,6 +396,20 @@ func runStages(cfg Config, env runEnv, m Manifest) int {
 		}
 	}
 	return finish(status, stages)
+}
+
+func anyFailed(s results.PartStage) bool {
+	return slices.ContainsFunc(s.Requirements, func(r results.PartRequirement) bool { return r.Status == results.Fail })
+}
+
+func skipped(cfg Config, s Stage, why Message) results.PartStage {
+	ps := results.PartStage{ID: s.ID, Title: s.Title, Status: results.NotRun, Requirements: []results.PartRequirement{}}
+	for _, r := range s.Requirements {
+		pr := results.PartRequirement{Requirement: results.Requirement{ID: r.ID, Status: results.NotRun}, Title: r.Title}
+		apply(&pr, cfg, why, nil)
+		ps.Requirements = append(ps.Requirements, pr)
+	}
+	return ps
 }
 
 func expandAntiCheat(ids []string, antiCheat []Stage) []string {

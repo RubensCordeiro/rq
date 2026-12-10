@@ -18,6 +18,7 @@ type Stage = core.Stage
 type Tester struct {
 	Manifest   []byte
 	Messages   []Message
+	Integrity  []Requirement
 	Stages     []Stage
 	AntiCheat  []Stage
 	Extensions []Stage
@@ -44,6 +45,7 @@ func config(tt Tester, env map[string]string, args []string) core.Config {
 	}
 	return core.Config{
 		Manifest:   tt.Manifest,
+		Integrity:  tt.Integrity,
 		Stages:     tt.Stages,
 		AntiCheat:  tt.AntiCheat,
 		Extensions: tt.Extensions,
@@ -57,6 +59,7 @@ func config(tt Tester, env map[string]string, args []string) core.Config {
 			ChannelUndeclared: MsgChannelUndeclared,
 			NotRunBudget:      MsgNotRunBudget,
 			NotRunMachine:     MsgNotRunMachine,
+			NotRunIntegrity:   MsgNotRunIntegrity,
 			MachineTooSlow:    MsgMachineTooSlow,
 		},
 	}

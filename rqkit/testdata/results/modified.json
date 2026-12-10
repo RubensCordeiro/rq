@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "challenge": "fixture/hello-counter",
+  "challenge_version": "1.0.0",
+  "play_language": "python-fastapi",
+  "status": "fail",
+  "integrity": "modified",
+  "integrity_checks": [
+    {
+      "id": "I",
+      "status": "fail",
+      "requirements": [
+        {"id": "I1", "status": "fail", "code": "counter_wrong_value", "params": {"got": 0, "want": 1, "path": "/counter"}, "message": "counter is 0, expected 1 at /counter", "duration_ms": 40}
+      ]
+    }
+  ],
+  "stages": [
+    {
+      "id": "S1",
+      "status": "not_run",
+      "requirements": [
+        {"id": "S1.R1", "status": "not_run", "code": "rq.not_run.integrity", "message": "not run: an integrity check failed", "duration_ms": 0}
+      ]
+    }
+  ],
+  "anti_cheat": [],
+  "extensions": [],
+  "quality": {},
+  "meta": {
+    "seed": "seed-0005",
+    "nonce": "nonce-0005",
+    "tester_image_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "images": {"app": "sha256:3333333333333333333333333333333333333333333333333333333333333333"},
+    "tools": {"tofu": {"version": "1.13.11", "binary_sha256": "4444444444444444444444444444444444444444444444444444444444444444"}},
+    "facts_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+    "fakes": [{"name": "mailer", "version": "1.0.0"}],
+    "machine_speed_factor": 1.1,
+    "duration_ms": 40,
+    "postgres_image_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+    "config_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "repo_tree_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+    "started_at": "2026-12-09T10:05:00Z"
+  }
+}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 const partFile = "part.json"
@@ -17,6 +18,7 @@ type Extra struct {
 	RepoTreeHash string
 	StartedAt    string
 	Gate         []string
+	Integrity    string
 }
 
 func Marshal(v any) ([]byte, error) {
@@ -116,7 +118,6 @@ func Build(parts []Part, x Extra) (File, error) {
 			in  []PartStage
 			out *[]Stage
 		}{
-			{p.IntegrityChecks, &f.IntegrityChecks},
 			{p.Stages, &f.Stages},
 			{p.AntiCheat, &f.AntiCheat},
 			{p.Extensions, &f.Extensions},
@@ -129,10 +130,14 @@ func Build(parts []Part, x Extra) (File, error) {
 			}
 			*dst.out = append(*dst.out, stripStages(dst.in)...)
 		}
+		f.IntegrityChecks = joinChecks(f.IntegrityChecks, stripStages(p.IntegrityChecks))
 		f.Meta.DurationMs += p.Meta.DurationMs
-		if p.Integrity != IntegrityOK && f.Integrity == IntegrityOK {
-			f.Integrity = p.Integrity
+		if p.Integrity != IntegrityOK {
+			f.Integrity = IntegrityModified
 		}
+	}
+	if x.Integrity == IntegrityModified {
+		f.Integrity = IntegrityModified
 	}
 	codeOnly(f.AntiCheat)
 	f.Status = topStatus(parts, f, x.Gate)
@@ -149,6 +154,32 @@ func stripStages(in []PartStage) []Stage {
 		out = append(out, Stage{ID: s.ID, Status: s.Status, Requirements: reqs})
 	}
 	return out
+}
+
+var checkRank = map[Status]int{Pass: 0, NotRun: 1, Fail: 2, Error: 3}
+
+// Every invocation of a run repeats the integrity checks, so the worst outcome of each one is kept.
+func joinChecks(have, more []Stage) []Stage {
+	for _, s := range more {
+		i := slices.IndexFunc(have, func(h Stage) bool { return h.ID == s.ID })
+		if i < 0 {
+			have = append(have, s)
+			continue
+		}
+		if checkRank[s.Status] > checkRank[have[i].Status] {
+			have[i].Status = s.Status
+		}
+		for _, r := range s.Requirements {
+			j := slices.IndexFunc(have[i].Requirements, func(h Requirement) bool { return h.ID == r.ID })
+			switch {
+			case j < 0:
+				have[i].Requirements = append(have[i].Requirements, r)
+			case checkRank[r.Status] > checkRank[have[i].Requirements[j].Status]:
+				have[i].Requirements[j] = r
+			}
+		}
+	}
+	return have
 }
 
 func codeOnly(stages []Stage) {
@@ -176,6 +207,9 @@ func anyStatus(lists [][]Stage, want Status) bool {
 }
 
 func topStatus(parts []Part, f File, gate []string) Status {
+	if f.Integrity != IntegrityOK {
+		return Fail
+	}
 	checked := [][]Stage{f.IntegrityChecks, f.Stages, f.AntiCheat}
 	var partError, partFail bool
 	for _, p := range parts {
@@ -189,7 +223,7 @@ func topStatus(parts []Part, f File, gate []string) Status {
 	if partError || anyStatus(checked, Error) {
 		return Error
 	}
-	if f.Integrity != IntegrityOK || partFail || anyStatus(checked, Fail) {
+	if partFail || anyStatus(checked, Fail) {
 		return Fail
 	}
 	passed := map[string]bool{}
