@@ -43,8 +43,8 @@ func (l *labRun) reportOOM(ctx context.Context, env Env, eng stack.Engine, q que
 	}
 }
 
-func startLab(ctx context.Context, env Env, eng stack.Engine, q questStack) (*labRun, error) {
-	l := &labRun{stack: newStack(env, eng, q)}
+func startLab(ctx context.Context, env Env, eng stack.Engine, q questStack, keep bool) (*labRun, error) {
+	l := &labRun{stack: newStack(env, eng, q), keep: keep}
 	// The reset recreates the machines, which forgets a kill from the Player's own shell.
 	l.reportOOM(ctx, env, eng, q)
 	ready, none, err := l.stack.Running(ctx, q.profiles())
@@ -56,18 +56,18 @@ func startLab(ctx context.Context, env Env, eng stack.Engine, q questStack) (*la
 		return nil, err
 	}
 	// A plain up keeps what is left in stopped or unhealthy machines, so only a fresh lab may skip the reset.
-	l.justUp = none
+	l.justUp = none || keep
 	return l, nil
 }
 
 func (l *labRun) prepare(ctx context.Context, env Env, q questStack, stage string) (testerSetup, error) {
 	switch {
-	case l.keep:
 	case l.justUp:
 		l.justUp = false
 		if err := l.stack.Offline(ctx, q.profiles()); err != nil {
 			return testerSetup{}, err
 		}
+	case l.keep:
 	default:
 		fmt.Fprintf(env.Progress(), "Resetting the lab for Stage %s...\n", stage)
 		if err := l.stack.Reset(ctx, q.profiles()); err != nil {

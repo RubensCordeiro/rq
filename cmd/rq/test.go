@@ -59,7 +59,7 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		return Report{}, playerError("--all cannot be combined with a Stage number or an Extension id")
 	}
 	if len(args.Pos) > 1 {
-		return Report{}, playerError("usage: rq test [N | X<n> | --all]")
+		return Report{}, playerError("usage: rq test [N | X<n> | --all] [--no-reset]")
 	}
 	q, err := loadQuestStack(env, args)
 	if err != nil {
@@ -156,10 +156,9 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 
 	var lab *labRun
 	if len(q.machines) > 0 {
-		if lab, err = startLab(ctx, env, eng, q); err != nil {
+		if lab, err = startLab(ctx, env, eng, q, ri.noReset); err != nil {
 			return Report{}, err
 		}
-		lab.keep = ri.noReset
 	} else if len(q.sandbox) > 0 {
 		fmt.Fprintln(env.Progress(), "Starting the Sandbox...")
 		if err := eng.Up(ctx, q.profiles(), stack.UpOpts{WaitTimeout: q.waitTime}); err != nil {
@@ -189,27 +188,32 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 
 	var outcomes []stageOutcome
 	briefMissing := []string{}
-	run := func(ids ...string) (bool, error) {
-		for _, id := range ids {
-			if !slices.Contains(gate, id) {
-				continue
-			}
-			missing, err := env.Repo.KeepFirstBrief(q.quest, id, templates[id])
-			if err != nil {
-				fmt.Fprintf(env.Stderr, "Warning: cannot keep the first Brief of %s: %v\n", id, err)
-			}
-			if missing {
-				briefMissing = append(briefMissing, id)
-				fmt.Fprintf(env.Progress(), "No Brief for %s yet. Write challenge/briefs/%s.md first, or carry on.\n", id, id)
-			}
+	keepBrief := func(id string) {
+		if !slices.Contains(gate, id) {
+			return
 		}
+		missing, err := env.Repo.KeepFirstBrief(q.quest, id, templates[id])
+		if err != nil {
+			fmt.Fprintf(env.Stderr, "Warning: cannot keep the first Brief of %s: %v\n", id, err)
+		}
+		if missing {
+			briefMissing = append(briefMissing, id)
+			fmt.Fprintf(env.Progress(), "No Brief for %s yet. Write challenge/briefs/%s.md first, or carry on.\n", id, id)
+		}
+	}
+	run := func(ids ...string) (bool, error) {
+		keepBrief(ids[0])
 		o, err := runStage(ctx, env, eng, q, ids, ri, lab)
 		if err != nil {
 			return false, err
 		}
 		ri.budget = max(0, ri.budget-time.Duration(o.part.Meta.DurationMs)*time.Millisecond)
 		passed := true
-		for _, o := range o.perStage(ids) {
+		for i, o := range o.perStage(ids) {
+			// Only the first Stage of a start is sure to run, so the others' Briefs wait for the part.
+			if i > 0 && o.stage().Status != results.NotRun {
+				keepBrief(o.id)
+			}
 			outcomes = append(outcomes, o)
 			passed = passed && o.passed()
 		}

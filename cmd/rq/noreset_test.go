@@ -4,11 +4,13 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/RubensCordeiro/rq/internal/stack"
 	"github.com/RubensCordeiro/rq/rqkit/results"
 )
 
@@ -24,16 +26,23 @@ func TestNoResetNeverRecreatesTheLabOrTouchesItsNetworks(t *testing.T) {
 	}
 }
 
-func TestNoResetBringsUpALabThatIsDownWithoutAReset(t *testing.T) {
-	h, _, eng := labTestQuest(t)
-	eng.Containers = nil
-	p := labPart("S2", results.Pass, passReq("S2.R1"))
-	testerReturns(t, eng, &p, 0)
+func TestNoResetBringsUpALabThatIsDownAndTakesTheBoxOfflineWithoutAReset(t *testing.T) {
+	for name, containers := range map[string][]stack.Container{
+		"no machines":      nil,
+		"stopped machines": {{Service: "box", State: "exited"}, {Service: "datasrv", State: "exited"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _, eng := labTestQuest(t)
+			eng.Containers = containers
+			p := labPart("S2", results.Pass, passReq("S2.R1"))
+			testerReturns(t, eng, &p, 0)
 
-	mustRun(t, h, 0, "test", "2", "--no-reset", "--no-submit")
+			mustRun(t, h, 0, "test", "2", "--no-reset", "--no-submit")
 
-	if got, want := labSteps(eng), []string{"up", "Run describe", "Run S2"}; !slices.Equal(got, want) {
-		t.Errorf("steps %q, want %q", got, want)
+			if got, want := labSteps(eng), []string{"up", "Run describe", "disconnect", "Run S2"}; !slices.Equal(got, want) {
+				t.Errorf("steps %q, want %q", got, want)
+			}
+		})
 	}
 }
 
@@ -235,5 +244,53 @@ func TestNoResetStillRecordsTheHashOfTheQuestsConfig(t *testing.T) {
 
 	if len(before) != 64 || len(after) != 64 || before == after {
 		t.Errorf("config hash %q then %q", before, after)
+	}
+}
+
+func TestOneStartForAllStagesKeepsBriefsOnlyForTheStagesThatRan(t *testing.T) {
+	s1 := stagePart("S1", results.Fail, failReq("S1.R1", "wrong", ""))
+	h, repo, eng := testQuest(t)
+	writeManifest(t, repo, challengeYML+"  - id: S3\n    name: It lasts\n")
+	testerByStage(t, eng, map[string]stageRun{"S1,S2,S3": {&s1, 1}})
+	writeBrief(t, repo, "S1", "my words\n")
+	writeBrief(t, repo, "S2", "untouched template\n")
+
+	mustRun(t, h, 1, "test", "--all", "--no-reset", "--no-submit", "--json")
+
+	if got := read(t, firstCopy(repo, "S1")); got != "my words\n" {
+		t.Errorf("S1 copy = %q", got)
+	}
+	if _, err := os.Stat(firstCopy(repo, "S2")); err == nil {
+		t.Error("S2 never ran, so its Brief must not be kept")
+	}
+	if got, _ := h.json()["brief_missing"].([]any); len(got) != 0 {
+		t.Errorf("brief_missing %v", got)
+	}
+}
+
+func TestOneStartForAllStagesKeepsTheBriefOfEveryStageThatRan(t *testing.T) {
+	joined := stagePart("S1", results.Pass, passReq("S1.R1"))
+	joined.Stages = append(joined.Stages, stagePart("S2", results.Pass, passReq("S2.R1")).Stages...)
+	h, repo, eng := testQuest(t)
+	testerByStage(t, eng, map[string]stageRun{"S1,S2": {&joined, 0}})
+	writeBrief(t, repo, "S2", "second words\n")
+
+	mustRun(t, h, 0, "test", "--all", "--no-reset", "--no-submit", "--json")
+
+	if got := read(t, firstCopy(repo, "S2")); got != "second words\n" {
+		t.Errorf("S2 copy = %q", got)
+	}
+	if got := h.json()["brief_missing"]; !reflect.DeepEqual(got, []any{"S1"}) {
+		t.Errorf("brief_missing %v", got)
+	}
+}
+
+func TestTheUsageErrorNamesNoReset(t *testing.T) {
+	h, _, _ := testQuest(t)
+
+	mustRun(t, h, 1, "test", "1", "2")
+
+	if msg := h.stderr.String(); !strings.Contains(msg, "usage: rq test [N | X<n> | --all] [--no-reset]") {
+		t.Errorf("stderr %q", msg)
 	}
 }
