@@ -2,6 +2,8 @@ package facts_test
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -94,5 +96,43 @@ func TestATesterRefusesAFactsFileChangedAfterRqWroteIt(t *testing.T) {
 
 	if code, r := judge(t, path, sum); code != 2 || r.Code != "rq.error.facts_changed" {
 		t.Fatalf("exit %d: %+v", code, r)
+	}
+}
+
+func TestAProbeIsRefusedAnUnlabelledContainerWhenTheQuestOrProjectNameIsEmpty(t *testing.T) {
+	cases := map[string]struct{ project, quest string }{
+		"no Quest id":     {"rq-fixture-lab", ""},
+		"no project name": {"", "fixture/lab"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "facts.json")
+			_, err := facts.Write(context.Background(), facts.Stage{
+				Manifest: manifest.Stage{ID: "S1", Probes: []any{"fake"}},
+				Run:      rqfacts.RunInfo{Challenge: c.quest},
+				Project:  stack.Project{Name: c.project},
+				Engine:   &stacktest.Fake{Inspections: map[string]stack.ContainerInfo{"postgres": {}}},
+				Now:      time.Now,
+				Probes: facts.Registry{"fake": func(ctx context.Context, h *facts.Host) (any, error) {
+					return h.Container(ctx, "postgres")
+				}},
+				ProbeBudget: time.Minute,
+				Progress:    io.Discard,
+			}, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var f rqfacts.File
+			if err := json.Unmarshal(raw, &f); err != nil {
+				t.Fatal(err)
+			}
+			if e := f.Probes["fake"]; e.Status != rqfacts.Error || e.Code != "refused_target" {
+				t.Errorf("entry %+v", e)
+			}
+		})
 	}
 }

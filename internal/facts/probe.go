@@ -11,13 +11,15 @@ import (
 	"github.com/RubensCordeiro/rq/rqkit/rqfacts"
 )
 
-// Probe is a timed action rq runs against the Player's work.
-// It returns a *ScriptError when the Player's script failed. Any other error is ours.
+// A Probe returns a *ScriptError when the Player's script failed. Any other error is ours.
 type Probe func(ctx context.Context, h *Host) (data any, err error)
 
 type Registry map[string]Probe
 
-const defaultProbeTimeout = 120 * time.Second
+const (
+	defaultProbeTimeout = 120 * time.Second
+	codeProbeTimeout    = "probe_timeout"
+)
 
 type recipe struct {
 	id      string
@@ -54,7 +56,14 @@ func runProbes(ctx context.Context, s Stage, f *rqfacts.File, start time.Time) e
 	for _, listed := range s.Manifest.Probes {
 		r := recipeOf(listed)
 		fmt.Fprintf(s.Progress, "Running probe %s...\n", r.id)
-		f.Probes[r.id] = s.timed(start, func() rqfacts.Entry { return runProbe(all, s.Probes[r.id], h, r.timeout) })
+		f.Probes[r.id] = s.timed(start, func() rqfacts.Entry {
+			e := runProbe(all, s.Probes[r.id], h, r.timeout)
+			// An error would make the run no attempt, so a Player's script must not be able to cause one by being slow.
+			if e.Code == codeProbeTimeout && all.Err() != nil && h.scriptTime > s.ProbeBudget/2 {
+				return failedEntry(rqfacts.Skipped, "probe_budget_used", "your script used up the probe time of this Stage", nil)
+			}
+			return e
+		})
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -66,7 +75,7 @@ func runProbe(ctx context.Context, probe Probe, h *Host, timeout time.Duration) 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if ctx.Err() != nil {
-		return failedEntry(rqfacts.Error, "probe_timeout", "no probe time was left in this Stage", nil)
+		return failedEntry(rqfacts.Error, codeProbeTimeout, "no probe time was left in this Stage", nil)
 	}
 	h.refused = nil
 	data, err := probe(ctx, h)
@@ -86,7 +95,7 @@ func probeEntry(data any, err error, overTime bool) rqfacts.Entry {
 		return failedEntry(rqfacts.PlayerFailed, code, err.Error(), script.Result)
 	}
 	if err != nil && overTime {
-		return failedEntry(rqfacts.Error, "probe_timeout", err.Error(), nil)
+		return failedEntry(rqfacts.Error, codeProbeTimeout, err.Error(), nil)
 	}
 	var e rqfacts.Entry
 	if err == nil {

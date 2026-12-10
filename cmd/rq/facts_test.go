@@ -30,7 +30,6 @@ const logsStage = `    facts: [container_logs]
       container_logs: {services: [box], tail: 50}
 `
 
-// S1 of the manifest gets the extra lines; S2 never lists anything.
 func factsQuest(t *testing.T, s1 string) (*harness, string, *stacktest.Fake) {
 	t.Helper()
 	h, repo, eng := labTestQuest(t)
@@ -58,7 +57,6 @@ type seenFacts struct {
 	file   rqfacts.File
 }
 
-// watchFacts reads facts.json the moment the Tester starts, through the mount the Tester gets.
 func watchFacts(t *testing.T, eng *stacktest.Fake, part results.Part) *seenFacts {
 	t.Helper()
 	seen := &seenFacts{}
@@ -273,7 +271,6 @@ func TestAProbeWhoseScriptExitsOneIsPlayerFailed(t *testing.T) {
 	}
 }
 
-// smallTester stands in for the Tester image: it reads facts.json with rqfacts, as a real Tester does.
 func smallTester(t *testing.T, eng *stacktest.Fake, manifest string, check func(t *rqkit.T)) {
 	t.Helper()
 	eng.RunFunc = func(o stack.RunOpts) (int, error) {
@@ -612,5 +609,90 @@ func TestNoResetStartsTheTesterOncePerStageWhenAStageNeedsFacts(t *testing.T) {
 
 	if len(starts) < 2 || starts[0] != "S1 "+testerFactsPath || starts[1] != "S2 " {
 		t.Errorf("starts %q", starts)
+	}
+}
+
+func TestProbesAfterAPlayersScriptUsedUpTheProbeBudgetAreSkippedNotErrors(t *testing.T) {
+	cases := map[string]struct {
+		budget, probes string
+	}{
+		"no time left to start": {"probe_budget_s: 1", "    probes: [hang, later]\n"},
+		"cut off while running": {"probe_budget_s: 3", "    probes:\n      - {id: hang, timeout_s: 2}\n      - {id: later}\n"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			h, repo, eng := factsQuest(t, c.probes)
+			withTopLevel(t, repo, c.budget)
+			writeScript(t, repo, "hang.sh", "sleep 30\n")
+			h.env.Probes = facts.Registry{"hang": scriptProbe("challenge/hang.sh")["fake"], "later": waitForever}
+			seen := watchFacts(t, eng, labPart("S1", results.Pass, passReq("S1.R1")))
+
+			if code := h.run("test", "1", "--no-submit"); code != 0 {
+				t.Fatalf("exit %d:\n%s%s", code, h.stdout.String(), h.stderr.String())
+			}
+
+			if e := seen.file.Probes["hang"]; e.Status != rqfacts.PlayerFailed || e.Code != "script_timeout" {
+				t.Errorf("hang %+v", e)
+			}
+			if e := seen.file.Probes["later"]; e.Status != rqfacts.Skipped || e.Code != "probe_budget_used" {
+				t.Errorf("later %+v", e)
+			}
+		})
+	}
+}
+
+func TestAProbeOfOursThatRunsOutTheBudgetAfterAQuickScriptStaysAnError(t *testing.T) {
+	h, repo, eng := factsQuest(t, "    probes: [quick, stuck, later]\n")
+	withTopLevel(t, repo, "probe_budget_s: 1")
+	writeScript(t, repo, "quick.sh", "exit 0\n")
+	h.env.Probes = facts.Registry{"quick": scriptProbe("challenge/quick.sh")["fake"], "stuck": waitForever, "later": waitForever}
+	seen := watchFacts(t, eng, labPart("S1", results.Pass, passReq("S1.R1")))
+
+	if code := h.run("test", "1", "--no-submit"); code != 0 {
+		t.Fatalf("exit %d:\n%s%s", code, h.stdout.String(), h.stderr.String())
+	}
+
+	for _, id := range []string{"stuck", "later"} {
+		if e := seen.file.Probes[id]; e.Status != rqfacts.Error || e.Code != "probe_timeout" {
+			t.Errorf("%s %+v", id, e)
+		}
+	}
+}
+
+func TestAProbeScriptOutsideTheChallengeFolderIsRefusedAndNeverRun(t *testing.T) {
+	cases := map[string]func(quest, outside string) string{
+		"in the Quest folder": func(string, string) string { return "outside.sh" },
+		"through dot dot":     func(string, string) string { return "challenge/../outside.sh" },
+		"an absolute path":    func(_, outside string) string { return outside },
+		"through a symlink": func(quest, outside string) string {
+			if err := os.Symlink(outside, filepath.Join(quest, "challenge", "link.sh")); err != nil {
+				t.Fatal(err)
+			}
+			return "challenge/link.sh"
+		},
+	}
+	for name, path := range cases {
+		t.Run(name, func(t *testing.T) {
+			h, repo, eng := factsQuest(t, fakeProbeStage)
+			quest := filepath.Join(repo, "quests", "fixture-lab")
+			outside := filepath.Join(quest, "outside.sh")
+			ran := filepath.Join(t.TempDir(), "ran")
+			if err := os.WriteFile(outside, []byte("#!/bin/sh\ntouch '"+ran+"'\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			h.env.Probes = scriptProbe(path(quest, outside))
+			seen := watchFacts(t, eng, labPart("S1", results.Pass, passReq("S1.R1")))
+
+			if code := h.run("test", "1", "--no-submit"); code != 0 {
+				t.Fatalf("exit %d:\n%s%s", code, h.stdout.String(), h.stderr.String())
+			}
+
+			if e := seen.file.Probes["fake"]; e.Status != rqfacts.Error || !strings.Contains(e.Message, "outside challenge/") {
+				t.Errorf("entry %+v", e)
+			}
+			if _, err := os.Stat(ran); !os.IsNotExist(err) {
+				t.Errorf("the script ran: %v", err)
+			}
+		})
 	}
 }

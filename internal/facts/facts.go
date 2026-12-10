@@ -1,4 +1,3 @@
-// Package facts writes facts.json: what rq saw of the Player's work before the Tester starts.
 package facts
 
 import (
@@ -32,7 +31,6 @@ type Stage struct {
 	Progress    io.Writer
 }
 
-// Write collects what the Stage lists, writes the file at path and returns its hash.
 func Write(ctx context.Context, s Stage, path string) (string, error) {
 	start := s.Now()
 	containers, err := s.Engine.Ps(ctx, s.Project)
@@ -128,7 +126,6 @@ func collectLogs(ctx context.Context, s Stage, containers []stack.Container) (rq
 	return logs, nil
 }
 
-// lastBytes cuts the start of s, at a line break when there is one, so it is at most tailBytes long.
 func lastBytes(s string) string {
 	if len(s) <= tailBytes {
 		return s

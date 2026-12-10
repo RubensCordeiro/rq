@@ -21,7 +21,6 @@ const (
 	questLabel = "rq.quest"
 )
 
-// Host is all a probe may use of the Player's machine.
 type Host struct {
 	dir     string
 	home    string
@@ -29,15 +28,18 @@ type Host struct {
 	project string
 	quest   string
 	refused error
+
+	scriptTime time.Duration
 }
 
-// Container gives back the name of a container the probe may touch: one of this Quest's, or one named rq-try-*.
 func (h *Host) Container(ctx context.Context, name string) (string, error) {
 	if strings.HasPrefix(name, tryPrefix) {
 		return name, nil
 	}
 	info, err := h.engine.Inspect(ctx, name)
-	if err == nil && (info.Labels[stack.ProjectLabel] == h.project || info.Labels[questLabel] == h.quest) {
+	// A missing label reads as "", so an empty expected value would match every unlabelled container.
+	labelled := func(label, want string) bool { return want != "" && info.Labels[label] == want }
+	if err == nil && (labelled(stack.ProjectLabel, h.project) || labelled(questLabel, h.quest)) {
 		return name, nil
 	}
 	h.refused = fmt.Errorf("%q is not a container of this Quest", name)
@@ -56,18 +58,23 @@ func (e *ScriptError) Error() string {
 	return fmt.Sprintf("the script exited %d", e.Result.ExitCode)
 }
 
-// Script runs a file of the Quest folder with an environment that holds only PATH and a temp HOME.
 func (h *Host) Script(ctx context.Context, path string, args ...string) (ScriptResult, error) {
-	cmd := exec.CommandContext(ctx, filepath.Join(h.dir, path), args...)
+	file, err := h.challengeFile(path)
+	if err != nil {
+		return ScriptResult{}, err
+	}
+	cmd := exec.CommandContext(ctx, file, args...)
 	cmd.Dir = h.dir
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + h.home}
 	var stdout, stderr tailWriter
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	// The whole group is killed, so nothing the script started outlives its time.
+	// On timeout the children must die too. What a script leaves running after it exits is not killed.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = waitDelay
-	err := cmd.Run()
+	began := time.Now()
+	err = cmd.Run()
+	h.scriptTime += time.Since(began)
 	r := ScriptResult{StdoutTail: lastBytes(string(stdout)), StderrTail: lastBytes(string(stderr))}
 	var exit *exec.ExitError
 	switch {
@@ -84,6 +91,34 @@ func (h *Host) Script(ctx context.Context, path string, args ...string) (ScriptR
 		return r, err
 	}
 	return r, &ScriptError{Result: r}
+}
+
+func (h *Host) challengeFile(path string) (string, error) {
+	root, file := filepath.Join(h.dir, "challenge"), filepath.Join(h.dir, path)
+	outside := fmt.Errorf("the script %q is outside challenge/", path)
+	if filepath.IsAbs(path) || !within(root, file) {
+		return "", outside
+	}
+	target, err := filepath.EvalSymlinks(file)
+	// A file that is missing or closed to us cannot run, and running it reports that as the Player's failure.
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+		return file, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if root, err = filepath.EvalSymlinks(root); err != nil {
+		return "", err
+	}
+	if !within(root, target) {
+		return "", outside
+	}
+	return file, nil
+}
+
+func within(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != "." && filepath.IsLocal(rel)
 }
 
 type tailWriter []byte

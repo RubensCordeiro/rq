@@ -7,7 +7,6 @@ import (
 	"github.com/RubensCordeiro/rq/rqkit/manifest"
 )
 
-// Check refuses what rq cannot collect for the given Stages, so a run fails before it starts.
 func Check(m manifest.Manifest, stages []string, probes Registry) error {
 	for _, s := range m.Stages {
 		if !slices.Contains(stages, s.ID) {

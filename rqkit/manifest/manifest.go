@@ -106,7 +106,6 @@ func (m Manifest) RunBudget() time.Duration {
 	return cmp.Or(time.Duration(m.Budgets.RunS)*time.Second, def)
 }
 
-// ProbeBudget is the time all probes of one Stage may take together.
 func (m Manifest) ProbeBudget() time.Duration {
 	return min(cmp.Or(time.Duration(m.ProbeBudgetS)*time.Second, 120*time.Second), 300*time.Second)
 }
