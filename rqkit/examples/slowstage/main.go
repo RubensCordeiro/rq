@@ -19,12 +19,7 @@ func slow(id string) rqkit.Requirement {
 
 // A Tester prints no results itself, so this one reads its own part file as rq would.
 func main() {
-	dir, err := os.MkdirTemp("", "slowstage")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
-	}
-	code := rqkit.Run(rqkit.Tester{
+	tester := rqkit.Tester{
 		Manifest: manifest,
 		Stages: []rqkit.Stage{{
 			ID:           "S1",
@@ -32,7 +27,16 @@ func main() {
 			Budget:       3 * time.Second,
 			Requirements: []rqkit.Requirement{slow("S1.R1"), slow("S1.R2"), slow("S1.R3")},
 		}},
-	}, map[string]string{"RQ_STAGES": "S1", "RQ_OUT": dir}, nil)
+	}
+	if len(os.Args) > 1 {
+		rqkit.Main(tester)
+	}
+	dir, err := os.MkdirTemp("", "slowstage")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	code := rqkit.Run(tester, map[string]string{"RQ_STAGES": "S1", "RQ_OUT": dir}, nil)
 	part, err := results.ReadPart(dir)
 	_ = os.RemoveAll(dir)
 	if err != nil {

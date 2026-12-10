@@ -12,6 +12,8 @@ type describedRequirement struct {
 	ID        string `json:"id"`
 	Title     string `json:"title"`
 	TimeoutMs int64  `json:"timeout_ms"`
+	Timing    bool   `json:"timing"`
+	Soft      bool   `json:"soft"`
 }
 
 type describedStage struct {
@@ -42,7 +44,7 @@ func describeStages(m Manifest, stages []Stage) []describedStage {
 	for _, s := range stages {
 		ds := describedStage{ID: s.ID, Title: s.Title, BudgetMs: stageBudget(m, s).Milliseconds(), Requirements: []describedRequirement{}}
 		for _, r := range s.Requirements {
-			ds.Requirements = append(ds.Requirements, describedRequirement{ID: r.ID, Title: r.Title, TimeoutMs: timeoutOf(r).Milliseconds()})
+			ds.Requirements = append(ds.Requirements, describedRequirement{ID: r.ID, Title: r.Title, TimeoutMs: timeoutOf(r).Milliseconds(), Timing: r.Timing, Soft: r.Soft})
 		}
 		out = append(out, ds)
 	}

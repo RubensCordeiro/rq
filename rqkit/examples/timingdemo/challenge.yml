@@ -1,0 +1,6 @@
+id: timingdemo
+challenge_version: 1.0.0
+kind: challenge
+channels: []
+stages:
+  - id: S1
