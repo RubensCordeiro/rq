@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"strings"
 
+	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/rqkit/results"
 )
 
@@ -19,7 +21,10 @@ func checkIntegrity(env Env, args Args) (string, error) {
 		return "", err
 	}
 	modified, err := env.Repo.ModifiedGateFiles(quest)
-	if err != nil {
+	missing := errors.Is(err, practice.ErrNoManifest)
+	if missing {
+		modified = []string{practice.ManifestPath}
+	} else if err != nil {
 		return "", err
 	}
 	*env.modified = append([]string{}, modified...)
@@ -27,6 +32,9 @@ func checkIntegrity(env Env, args Args) (string, error) {
 		return results.IntegrityOK, nil
 	}
 	names := strings.Join(modified, ", ")
+	if missing && !args.Unsafe {
+		return "", playerError("rq cannot check your files: %[1]s is missing. Restore it with git restore %[1]s, or use --unsafe.", practice.ManifestPath)
+	}
 	if !args.Unsafe {
 		return "", playerError("You edited %s. rq update shows the diff, or use --unsafe.", names)
 	}

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/RubensCordeiro/rq/internal/practice"
 )
 
 const labProject = "rq-fixture-lab"
@@ -73,12 +75,20 @@ func waitForFreeLabNames(t *testing.T) {
 	}
 }
 
+func addManifest(t *testing.T, dir string) {
+	t.Helper()
+	if _, err := (practice.Repo{Dir: dir}).AddManaged(nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func labRepo(t *testing.T) practiceRepo {
 	t.Helper()
 	r := practiceRepo{dir: t.TempDir(), rqPath: buildRQ(t)}
 	if err := os.WriteFile(filepath.Join(r.dir, "rq.yml"), []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	addManifest(t, r.dir)
 	if err := os.CopyFS(filepath.Join(r.dir, "quests", "fixture-lab"), os.DirFS(fixtureLabDir)); err != nil {
 		t.Fatal(err)
 	}

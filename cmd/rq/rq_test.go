@@ -346,6 +346,9 @@ func makeRepo(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(root, "rq.yml"), []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := (practice.Repo{Dir: root}).AddManaged(nil); err != nil {
+		t.Fatal(err)
+	}
 	return root
 }
 

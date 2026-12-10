@@ -412,3 +412,67 @@ func TestADeletedQuestOrChallengeFileIsNamedInsteadOfAReadError(t *testing.T) {
 		}
 	}
 }
+
+func TestAModifiedFileCopiedIntoTheOutboxIsNotSentByAFlush(t *testing.T) {
+	c := newOutboxCase(t)
+	c.login()
+	c.test("--unsafe")
+	run := c.runFiles()[0]
+	nonce := filepath.Base(filepath.Dir(run))
+	data, err := os.ReadFile(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (practice.Repo{Dir: c.repo}).Enqueue(nonce, data); err != nil {
+		t.Fatal(err)
+	}
+	c.h.stdout.Reset()
+
+	code := c.submit()
+
+	if code != 1 || c.site.count() != 0 || !strings.Contains(c.h.stdout.String(), notSent) {
+		t.Fatalf("exit %d requests %d:\n%s%s", code, c.site.count(), c.h.stdout.String(), c.h.stderr.String())
+	}
+	if len(c.outbox()) != 0 || readString(t, c.rejected(nonce+".reason.txt")) != notSent {
+		t.Errorf("outbox %v", c.outbox())
+	}
+}
+
+const noManifest = "rq cannot check your files: .rq/manifest.json is missing. Restore it with git restore .rq/manifest.json, or use --unsafe."
+
+func TestWithoutAManifestEveryCheckedCommandRefuses(t *testing.T) {
+	for _, args := range append([][]string{{"test", "1"}}, stackCommands...) {
+		h, repo, eng := labTestQuest(t)
+		if err := os.RemoveAll(filepath.Join(repo, ".rq", "manifest.json")); err != nil {
+			t.Fatal(err)
+		}
+
+		code := h.run(args...)
+
+		if code != 1 || !strings.Contains(h.stderr.String(), noManifest) {
+			t.Errorf("%v: exit %d:\n%s%s", args, code, h.stdout.String(), h.stderr.String())
+		}
+		if len(upCalls(eng)) != 0 || len(runCalls(eng)) != 0 {
+			t.Errorf("%v: a refused command must start nothing", args)
+		}
+	}
+}
+
+func TestWithoutAManifestUnsafeGoesOnAsModified(t *testing.T) {
+	for _, args := range append([][]string{{"test", "1"}}, stackCommands...) {
+		h, repo, eng := labTestQuest(t)
+		if err := os.RemoveAll(filepath.Join(repo, ".rq", "manifest.json")); err != nil {
+			t.Fatal(err)
+		}
+		p := labPart("S1", results.Pass, passReq("S1.R1"))
+		testerReturns(t, eng, &p, 0)
+		all := slices.Concat(args, []string{"--unsafe", "--json"})
+
+		h.run(all...)
+
+		wantIntegrity(t, h, all, "modified", []any{".rq/manifest.json"})
+		if len(upCalls(eng)) == 0 && len(runCalls(eng)) == 0 {
+			t.Errorf("%v: nothing was started: %s", args, h.stderr.String())
+		}
+	}
+}

@@ -33,10 +33,14 @@ type manifest struct {
 
 func (r Repo) manifestPath() string { return filepath.Join(r.Dir, ".rq", "manifest.json") }
 
+const ManifestPath = ".rq/manifest.json"
+
+var ErrNoManifest = errors.New(ManifestPath + " is missing")
+
 func (r Repo) ModifiedGateFiles(q Quest) ([]string, error) {
 	data, err := os.ReadFile(r.manifestPath())
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, ErrNoManifest
 	}
 	if err != nil {
 		return nil, fmt.Errorf("cannot read .rq/manifest.json: %v", err)
