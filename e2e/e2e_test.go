@@ -95,6 +95,9 @@ func runAgainst(t *testing.T, which, sourceDir string) {
 	copyFile(t, filepath.Join(sourceDir, "app.py"), filepath.Join(kit, "challenge", "starter", "app.py"))
 	project := randomName(t)
 	out := filepath.Join(kit, "out")
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	env := []string{"RQ_APP_PORT=" + freePort(t), "RQ_OUT_DIR=" + out}
 	t.Cleanup(func() {
 		docker(t, kit, env, "compose", "-p", project, "--profile", "app", "--profile", "test", "down", "-v", "--remove-orphans")
