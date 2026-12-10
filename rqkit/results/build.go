@@ -23,6 +23,7 @@ type Extra struct {
 	Gate         []string
 	Integrity    string
 	Describe     []Stage
+	Partial      bool
 }
 
 func Marshal(v any) ([]byte, error) {
@@ -145,6 +146,9 @@ func Build(parts []Part, x Extra) (File, error) {
 	}
 	codeOnly(f.AntiCheat)
 	f.Status = topStatus(parts, f, x.Gate)
+	if x.Partial && f.Status == Pass {
+		f.Status = Partial
+	}
 	if f.Status == Fail {
 		skipped, err := notRun(f.Stages, x)
 		if err != nil {

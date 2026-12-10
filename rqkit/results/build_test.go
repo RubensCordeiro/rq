@@ -212,3 +212,27 @@ func TestWritePartThenReadPartKeepsTitleTipAndDetail(t *testing.T) {
 		t.Errorf("part %+v", got)
 	}
 }
+
+func TestBuildOfAPartialRunThatCoversTheWholeGateAndPassesGivesPartial(t *testing.T) {
+	x := extra("S1", "S2")
+	x.Partial = true
+	f, err := results.Build(twoParts(t), x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Status != results.Partial {
+		t.Errorf("status %q", f.Status)
+	}
+}
+
+func TestBuildOfAPartialRunWithAFailedRequirementGivesFail(t *testing.T) {
+	x := extra("S1", "S2")
+	x.Partial = true
+	f, err := results.Build([]results.Part{readPart(t, "testdata/fail")}, x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Status != results.Fail {
+		t.Errorf("status %q", f.Status)
+	}
+}

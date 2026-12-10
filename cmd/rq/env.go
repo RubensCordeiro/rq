@@ -105,6 +105,7 @@ type Args struct {
 	All      bool
 	Lang     string
 	NoSubmit bool
+	NoReset  bool
 	As       string
 	Yes      bool
 
