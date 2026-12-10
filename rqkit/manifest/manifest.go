@@ -44,7 +44,17 @@ type Stage struct {
 	Ask            string          `yaml:"ask"`
 	DecisionPoints []DecisionPoint `yaml:"decision_points"`
 	Facts          []string        `yaml:"facts"`
+	FactsParams    FactsParams     `yaml:"facts_params"`
 	Probes         []any           `yaml:"probes"`
+}
+
+type FactsParams struct {
+	ContainerLogs LogsParams `yaml:"container_logs"`
+}
+
+type LogsParams struct {
+	Services []string `yaml:"services"`
+	Tail     int      `yaml:"tail"`
 }
 
 // Challenge files call a Stage's title "name".
@@ -94,6 +104,10 @@ func (m Manifest) RunBudget() time.Duration {
 		def = 300 * time.Second
 	}
 	return cmp.Or(time.Duration(m.Budgets.RunS)*time.Second, def)
+}
+
+func (m Manifest) ProbeBudget() time.Duration {
+	return min(cmp.Or(time.Duration(m.ProbeBudgetS)*time.Second, 120*time.Second), 300*time.Second)
 }
 
 // Read ignores keys it does not know. On an error it still returns what it could read.

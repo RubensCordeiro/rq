@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/RubensCordeiro/rq/internal/facts"
 	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/internal/stack"
 	"github.com/RubensCordeiro/rq/rqkit/manifest"
@@ -116,6 +117,9 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 			return Report{}, err
 		}
 		stages = []string{id}
+	}
+	if err := facts.Check(man, stages, env.Probes); err != nil {
+		return Report{}, fault(err)
 	}
 	eng, err := readyEngine(ctx, env)
 	if err != nil {
@@ -236,7 +240,8 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		return passed, nil
 	}
 	starts := slices.Collect(slices.Chunk(stages, 1))
-	if ri.noReset {
+	// A Tester start takes one facts file, so Stages that need facts cannot share a start.
+	if ri.noReset && !slices.ContainsFunc(stages, func(id string) bool { return needsFacts(man, id) }) {
 		starts = [][]string{stages}
 	}
 	passed := true
@@ -411,14 +416,18 @@ func runStage(ctx context.Context, env Env, eng stack.Engine, q questStack, ids 
 	maps.Copy(testerEnv, setup.env)
 	stageBudget := ri.man.StageBudget()
 	hardStop := max(stageBudget, min(time.Duration(len(ids))*stageBudget, ri.budget)) + hardStopGrace
-	exit, overTime, err := runTester(ctx, env, eng, setup.project, stack.RunOpts{
+	opts := stack.RunOpts{
 		Service: "test",
 		Name:    testerPrefix + ri.nonce,
 		Env:     testerEnv,
 		Mounts:  []string{ri.dir + ":/out", setup.repo + ":/repo:ro"},
 		User:    strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid()),
 		Stderr:  &stderr,
-	}, hardStop)
+	}
+	if err := addFacts(ctx, env, eng, q, stage, ri, testerEnv, &opts); err != nil {
+		return stageOutcome{}, err
+	}
+	exit, overTime, err := runTester(ctx, env, eng, setup.project, opts, hardStop)
 	if err != nil {
 		return stageOutcome{}, err
 	}

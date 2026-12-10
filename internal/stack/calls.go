@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -66,6 +67,19 @@ func (c *CLI) Kill(ctx context.Context, container string) error {
 		return nil
 	}
 	return err
+}
+
+func (c *CLI) ContainerLogs(ctx context.Context, container string, lines int) (string, error) {
+	// docker keeps the two streams of a container apart; one writer for both keeps their order.
+	var out bytes.Buffer
+	exit, err := c.exec(ctx, "", []string{"docker", "logs", "--tail", strconv.Itoa(lines), container}, &out, &out)
+	if err != nil {
+		return "", err
+	}
+	if exit != 0 {
+		return "", fmt.Errorf("docker logs failed (exit %d): %s", exit, lastLine(out.String()))
+	}
+	return out.String(), nil
 }
 
 const inspectFormat = `{"image":{{json .Image}},"state":{{json .State.Status}},"oomKilled":{{json .State.OOMKilled}},` +
