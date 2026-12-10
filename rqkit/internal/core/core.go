@@ -43,6 +43,7 @@ type Requirement struct {
 type Stage struct {
 	ID           string
 	Title        string
+	Budget       time.Duration
 	Requirements []Requirement
 }
 
@@ -51,6 +52,7 @@ type Builtins struct {
 	TesterTimeout     Message
 	TesterPanic       Message
 	ChannelUndeclared Message
+	NotRunBudget      Message
 }
 
 type Config struct {
@@ -248,7 +250,7 @@ func Run(cfg Config) int {
 	case "":
 		return runStages(cfg, env, m)
 	case "describe":
-		return printJSON(describe(cfg))
+		return printJSON(describe(cfg, m))
 	case "catalog":
 		return printJSON(catalogOf(cfg, m))
 	}
@@ -295,9 +297,8 @@ func writePart(env runEnv, m Manifest, s results.Status, stages []results.PartSt
 }
 
 func runStages(cfg Config, env runEnv, m Manifest) int {
-	start := time.Now()
 	finish := func(s results.Status, stages []results.PartStage) int {
-		return writePart(env, m, s, stages, time.Since(start).Milliseconds())
+		return writePart(env, m, s, stages, checkTime(stages))
 	}
 
 	ids := env.stages
@@ -317,22 +318,34 @@ func runStages(cfg Config, env runEnv, m Manifest) int {
 	sc := &scope{values: map[string]io.Closer{}}
 	defer sc.close()
 	status := results.Pass
+	runLeft := runBudgetLeft(m, cfg.Env)
 	var stages []results.PartStage
 	for _, id := range ids {
-		ps, st := runStage(cfg, env, m, sc, byID[id])
+		ps, st := runStage(cfg, env, m, sc, byID[id], &runLeft)
 		stages = append(stages, ps)
 		status = worse(status, st)
-		if st != results.Pass {
+		if st == results.Error || (st != results.Pass && runLeft > 0) {
 			break
 		}
 	}
 	return finish(status, stages)
 }
 
-func runStage(cfg Config, env runEnv, m Manifest, sc *scope, s Stage) (results.PartStage, results.Status) {
+func runStage(cfg Config, env runEnv, m Manifest, sc *scope, s Stage, runLeft *time.Duration) (results.PartStage, results.Status) {
 	ps := results.PartStage{ID: s.ID, Title: s.Title, Status: results.Pass, Requirements: []results.PartRequirement{}}
+	stageLeft := stageBudget(m, s)
 	for _, r := range s.Requirements {
-		pr := runRequirement(cfg, env, m, sc, r)
+		left := min(stageLeft, *runLeft)
+		if left <= 0 {
+			ps.Requirements = append(ps.Requirements, notRun(cfg, r))
+			ps.Status = worse(ps.Status, results.Fail)
+			continue
+		}
+		begin := time.Now()
+		pr := runRequirement(cfg, env, m, sc, r, min(timeoutOf(r), left))
+		used := time.Since(begin)
+		stageLeft -= used
+		*runLeft -= used
 		ps.Requirements = append(ps.Requirements, pr)
 		ps.Status = worse(ps.Status, pr.Status)
 		if pr.Status == results.Error {
@@ -349,8 +362,7 @@ func worse(a, b results.Status) results.Status {
 	return a
 }
 
-func runRequirement(cfg Config, env runEnv, m Manifest, sc *scope, r Requirement) results.PartRequirement {
-	limit := timeoutOf(r)
+func runRequirement(cfg Config, env runEnv, m Manifest, sc *scope, r Requirement, limit time.Duration) results.PartRequirement {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	t := &T{id: r.ID, ctx: ctx, manifest: m, builtins: cfg.Builtins, env: cfg.Env, limit: limit, scope: sc}
@@ -381,11 +393,12 @@ func runRequirement(cfg Config, env runEnv, m Manifest, sc *scope, r Requirement
 		select {
 		case <-done:
 		default:
-			t.expire(limit)
+			t.expirePlayerWait(limit)
 			cancel()
 			select {
 			case <-done:
 			case <-time.After(grace):
+				t.expireTesterWork()
 			}
 		}
 	}
@@ -409,17 +422,20 @@ func runRequirement(cfg Config, env runEnv, m Manifest, sc *scope, r Requirement
 	return pr
 }
 
-func (t *T) expire(limit time.Duration) {
+func (t *T) expirePlayerWait(limit time.Duration) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.outcome.msg != nil {
-		return
-	}
-	if t.inPlayer > 0 {
+	if t.outcome.msg == nil && t.inPlayer > 0 {
 		t.outcome = outcome{status: results.Fail, msg: t.builtins.Timeout, params: P{"limit": int(limit.Milliseconds())}}
-		return
 	}
-	t.outcome = outcome{status: results.Error, msg: t.builtins.TesterTimeout, params: P{"req": t.id}}
+}
+
+func (t *T) expireTesterWork() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.outcome.msg == nil {
+		t.outcome = outcome{status: results.Error, msg: t.builtins.TesterTimeout, params: P{"req": t.id}}
+	}
 }
 
 func apply(pr *results.PartRequirement, cfg Config, m Message, p P) {

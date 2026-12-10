@@ -34,6 +34,7 @@ var builtin = []BuiltinMessage{
 	{"rq.files.not_a_file", "{file:id} is not a regular file"},
 	{"rq.files.too_large", "{file:id} is larger than {limit:bytes}"},
 	{"rq.not_run.earlier_stage", "not run: an earlier Stage failed"},
+	{"rq.not_run.budget", "not run: the time budget of the run was used up"},
 	{"rq.error.tester_timeout", "the Tester itself ran out of time in {req:id}"},
 	{"rq.error.tester_panic", "the Tester crashed in {req:id}"},
 	{"rq.error.channel_undeclared", "channel {channel:id} is not listed in the manifest"},

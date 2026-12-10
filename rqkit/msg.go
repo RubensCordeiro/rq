@@ -75,6 +75,7 @@ var (
 	MsgHTTPStatus         = builtinMsg("rq.http.status")
 	MsgHTTPBadJSON        = builtinMsg("rq.http.bad_json")
 	MsgNotRunEarlierStage = builtinMsg("rq.not_run.earlier_stage")
+	MsgNotRunBudget       = builtinMsg("rq.not_run.budget")
 	MsgTesterTimeout      = builtinMsg("rq.error.tester_timeout")
 	MsgTesterPanic        = builtinMsg("rq.error.tester_panic")
 	MsgChannelUndeclared  = builtinMsg("rq.error.channel_undeclared")

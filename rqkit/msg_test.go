@@ -99,6 +99,7 @@ func TestBuiltinMessagesExistAndRender(t *testing.T) {
 		{rqkit.MsgHTTPStatus, "rq.http.status", map[string]any{"method": "GET", "path": "/", "got": 1, "want": 2}},
 		{rqkit.MsgHTTPBadJSON, "rq.http.bad_json", map[string]any{"path": "/"}},
 		{rqkit.MsgNotRunEarlierStage, "rq.not_run.earlier_stage", nil},
+		{rqkit.MsgNotRunBudget, "rq.not_run.budget", nil},
 		{rqkit.MsgTesterTimeout, "rq.error.tester_timeout", map[string]any{"req": "S1.R1"}},
 		{rqkit.MsgTesterPanic, "rq.error.tester_panic", map[string]any{"req": "S1.R1"}},
 		{rqkit.MsgChannelUndeclared, "rq.error.channel_undeclared", map[string]any{"channel": "sql"}},
