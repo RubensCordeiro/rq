@@ -105,6 +105,8 @@ func TestBuiltinMessagesExistAndRender(t *testing.T) {
 		{rqkit.MsgExecUnreachable, "rq.exec.unreachable", map[string]any{"machine": "box"}},
 		{rqkit.MsgExecHostkey, "rq.error.exec_hostkey", map[string]any{"machine": "box"}},
 		{rqkit.MsgExecAuth, "rq.error.exec_auth", map[string]any{"machine": "box"}},
+		{rqkit.MsgExecFileMissing, "rq.exec.file_missing", map[string]any{"path": "/work/out.txt"}},
+		{rqkit.MsgExecAsRefused, "rq.error.exec_as_refused", map[string]any{"machine": "box", "as": "root"}},
 	}
 	for _, c := range cases {
 		if c.m.Code() != c.code {

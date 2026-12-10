@@ -2,8 +2,8 @@ package main
 
 import (
 	_ "embed"
+	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
@@ -16,33 +16,31 @@ import (
 //go:embed challenge.yml
 var manifest []byte
 
-var msgNoHi = rqkit.Msg("no_hi", "echo hi printed {got:id}")
+var msgExit = rqkit.Msg("bad_exit", "the command exited with code {code:int}")
+
+var (
+	as     = flag.String("as", "player", "who runs the script: player, tester or root")
+	script = flag.String("script", "echo hi", "the script to run")
+)
 
 var tester = rqkit.Tester{
 	Manifest: manifest,
-	Messages: []rqkit.Message{msgNoHi},
+	Messages: []rqkit.Message{msgExit},
 	Stages: []rqkit.Stage{{
 		ID:    "S1",
 		Title: "Exec",
 		Requirements: []rqkit.Requirement{
-			{ID: "S1.R1", Title: "echo hi runs on the box", Check: func(t *rqkit.T) {
-				r := rqexec.On(t, "box").Run(rqexec.Cmd{Argv: []string{"echo", "hi"}})
-				t.Check(r.ExitCode == 0 && string(r.Stdout) == "hi\n", msgNoHi, rqkit.P{"got": fmt.Sprintf("%q", r.Stdout)})
+			{ID: "S1.R1", Title: "the script runs on the box", Check: func(t *rqkit.T) {
+				r := rqexec.On(t, "box").Run(rqexec.Cmd{Script: *script, As: *as})
+				t.Logf("%s%s", r.Stdout, r.Stderr)
+				t.Check(r.ExitCode == 0, msgExit, rqkit.P{"code": r.ExitCode})
 			}},
 		},
 	}},
 }
 
-func echo(cmd string, stdout, stderr io.Writer, _ <-chan struct{}) int {
-	if cmd == "'echo' 'hi'" {
-		_, _ = io.WriteString(stdout, "hi\n")
-		return 0
-	}
-	_, _ = fmt.Fprintf(stderr, "unknown command %s\n", cmd)
-	return 127
-}
-
 func main() {
+	flag.Parse()
 	code, err := run()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -61,7 +59,11 @@ func run() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	s, err := sshtest.Start(lab.Key.PublicKey(), echo)
+	shell, err := sshtest.Shell(dir)
+	if err != nil {
+		return 0, err
+	}
+	s, err := sshtest.Start(lab.Key.PublicKey(), shell)
 	if err != nil {
 		return 0, err
 	}

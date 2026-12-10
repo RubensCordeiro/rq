@@ -79,6 +79,7 @@ var (
 	MsgTesterPanic        = builtinMsg("rq.error.tester_panic")
 	MsgChannelUndeclared  = builtinMsg("rq.error.channel_undeclared")
 	MsgExecUnreachable    = builtinMsg("rq.exec.unreachable")
+	MsgExecFileMissing    = builtinMsg("rq.exec.file_missing")
 	MsgExecHostkey        = builtinMsg("rq.error.exec_hostkey")
 	MsgExecAuth           = builtinMsg("rq.error.exec_auth")
 
@@ -87,4 +88,5 @@ var (
 	MsgFilesOutsideRepo    = builtinMsg("rq.files.outside_repo")
 	MsgFilesNotAFile       = builtinMsg("rq.files.not_a_file")
 	MsgFilesTooLarge       = builtinMsg("rq.files.too_large")
+	MsgExecAsRefused       = builtinMsg("rq.error.exec_as_refused")
 )

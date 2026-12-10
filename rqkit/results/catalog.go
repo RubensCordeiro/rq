@@ -38,8 +38,10 @@ var builtin = []BuiltinMessage{
 	{"rq.error.tester_panic", "the Tester crashed in {req:id}"},
 	{"rq.error.channel_undeclared", "channel {channel:id} is not listed in the manifest"},
 	{"rq.exec.unreachable", "could not reach {machine:id} over SSH on port 2222"},
+	{"rq.exec.file_missing", "could not read the file {path:id}"},
 	{"rq.error.exec_hostkey", "the host key of {machine:id} does not match known_hosts"},
 	{"rq.error.exec_auth", "{machine:id} refused the Tester's SSH key"},
+	{"rq.error.exec_as_refused", "the Tester may not run commands as {as:id} on {machine:id}"},
 }
 
 func Builtin() []BuiltinMessage {
