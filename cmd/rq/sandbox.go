@@ -30,11 +30,14 @@ func waitFlag(fs *flag.FlagSet, a *Args) {
 
 var sandboxCommand = command{
 	name:      "sandbox",
-	summary:   "start or stop the Quest's containers (rq sandbox up|down)",
+	summary:   "start, stop or reset the Quest's containers (rq sandbox up|down|reset)",
 	needsRepo: true,
 	needsLock: true,
-	flags:     waitFlag,
-	run:       runSandbox,
+	flags: func(fs *flag.FlagSet, a *Args) {
+		waitFlag(fs, a)
+		yesFlag(fs, a)
+	},
+	run: runSandbox,
 }
 
 var startCommand = command{
@@ -63,15 +66,18 @@ func (q questStack) profiles(extra ...string) stack.Project {
 }
 
 func runSandbox(ctx context.Context, env Env, args Args) (Report, error) {
-	if len(args.Pos) != 1 || (args.Pos[0] != "up" && args.Pos[0] != "down") {
-		return Report{}, playerError("usage: rq sandbox up|down")
+	if len(args.Pos) != 1 || !slices.Contains([]string{"up", "down", "reset"}, args.Pos[0]) {
+		return Report{}, playerError("usage: rq sandbox up|down|reset")
 	}
-	if args.Pos[0] == "down" && args.WaitSet {
+	if args.Pos[0] != "up" && args.WaitSet {
 		return Report{}, playerError("--wait-timeout is for rq sandbox up and rq start")
 	}
 	q, err := loadQuestStack(env, args)
 	if err != nil {
 		return Report{}, err
+	}
+	if args.Pos[0] == "reset" {
+		return labReset(ctx, env, q, args)
 	}
 	if args.Pos[0] == "up" && len(q.machines) > 0 {
 		return labUp(ctx, env, q)

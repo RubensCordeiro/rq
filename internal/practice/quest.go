@@ -82,6 +82,29 @@ func startedList(started []string) string {
 
 func (q Quest) ComposeFile() string { return filepath.Join(q.Dir, "compose.yml") }
 
+func (q Quest) NetworkName(project, network string) (string, error) {
+	data, err := os.ReadFile(q.ComposeFile())
+	if err != nil {
+		return "", fmt.Errorf("cannot read quests/%s/compose.yml: %v", q.Folder, err)
+	}
+	var compose struct {
+		Networks map[string]*struct {
+			Name string `yaml:"name"`
+		} `yaml:"networks"`
+	}
+	if err := yaml.Unmarshal(data, &compose); err != nil {
+		return "", fmt.Errorf("quests/%s/compose.yml is not valid: %v", q.Folder, err)
+	}
+	n, ok := compose.Networks[network]
+	if !ok {
+		return "", fmt.Errorf("quests/%s/compose.yml has no %s network", q.Folder, network)
+	}
+	if n != nil && n.Name != "" {
+		return n.Name, nil
+	}
+	return project + "_" + network, nil
+}
+
 func (q Quest) HasChallenge() bool {
 	info, err := os.Stat(filepath.Join(q.Dir, "challenge"))
 	return err == nil && info.IsDir()

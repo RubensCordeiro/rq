@@ -38,7 +38,7 @@ func labQuest(t *testing.T) (*harness, string, *stacktest.Fake) {
 	repo := makeRepo(t)
 	dir := filepath.Join(repo, "quests", "fixture-lab")
 	for path, body := range map[string]string{
-		"compose.yml":             "services: {}\n",
+		"compose.yml":             "services: {}\nnetworks:\n  egress: {}\n",
 		"quest.yml":               labQuestYML,
 		"challenge/challenge.yml": "id: fixture/lab\nexec_as:\n  box: [player, root]\n",
 	} {

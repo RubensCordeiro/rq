@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -18,7 +19,8 @@ import (
 )
 
 type Stack struct {
-	UID, GID int
+	UID, GID    int
+	ResetBudget time.Duration
 
 	engine Engine
 	repo   practice.Repo
@@ -26,7 +28,7 @@ type Stack struct {
 }
 
 func NewStack(engine Engine, repo practice.Repo, quest practice.Quest) Stack {
-	return Stack{UID: os.Getuid(), GID: os.Getgid(), engine: engine, repo: repo, quest: quest}
+	return Stack{UID: os.Getuid(), GID: os.Getgid(), ResetBudget: resetBudget, engine: engine, repo: repo, quest: quest}
 }
 
 func (s Stack) keysDir() string { return filepath.Join(s.repo.Dir, ".rq", "keys", s.quest.Folder) }
