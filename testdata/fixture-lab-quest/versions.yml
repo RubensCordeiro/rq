@@ -1,0 +1,7 @@
+images:
+  tester: rq-fixture-lab-tester:local
+  datasrv: rq-fixture-lab-datasrv:local
+box:
+  image: rq-box:local
+  base: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+  snapshot: 20261201T000000Z

@@ -1,0 +1,72 @@
+x-machine: &machine
+  pull_policy: never
+  restart: "no"
+  init: true
+  stop_grace_period: 3s
+  pids_limit: 256
+  cap_drop: [NET_RAW, MKNOD, SETFCAP]
+  logging: {driver: json-file, options: {max-size: 5m, max-file: "2"}}
+  healthcheck: &healthcheck
+    test: ["CMD", "test", "-f", "/run/rq/ready"]
+    interval: 2s
+    timeout: 2s
+    retries: 15
+
+services:
+  box:
+    <<: *machine
+    image: rq-box:local
+    container_name: quest-box
+    hostname: box
+    working_dir: /work
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    pids_limit: 512
+    environment:
+      RQ_TESTER_SUDO: ${RQ_TESTER_SUDO_BOX:-player}
+    volumes:
+      - ./challenge/starter:/work
+      - ./sandbox/seed:/seed:ro
+      - ${RQ_KEYS_DIR:-./sandbox/no-key}/tester.pub:/opt/rq/authorized_keys:ro
+    networks:
+      lab: {ipv4_address: 10.77.0.10}
+      egress: {}
+
+  datasrv:
+    <<: *machine
+    image: rq-fixture-lab-datasrv:local
+    container_name: quest-datasrv
+    hostname: datasrv
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "test -f /run/rq/ready && curl -sf -o /dev/null http://127.0.0.1:8080/app.log"]
+    volumes:
+      - ./sandbox/seed:/seed:ro
+    networks:
+      lab: {ipv4_address: 10.77.0.11}
+
+  test:
+    image: rq-fixture-lab-tester:local
+    pull_policy: never
+    profiles: [test]
+    user: "${RQ_UID:-65532}:${RQ_GID:-65532}"
+    read_only: true
+    tmpfs: [/tmp:size=64m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    pids_limit: 256
+    volumes:
+      - ${RQ_KEYS_DIR:-./sandbox/no-key}:/run/rq/keys:ro
+    networks:
+      lab: {ipv4_address: 10.77.0.250}
+
+networks:
+  lab:
+    internal: true
+    ipam: {config: [{subnet: 10.77.0.0/24}]}
+  egress: {}

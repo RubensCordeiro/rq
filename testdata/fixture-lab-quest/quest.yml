@@ -1,0 +1,11 @@
+id: fixture/lab
+title: Fixture Lab
+required: true
+fixture: true
+sandbox:
+  kind: lab
+lab:
+  subnet: 10.77.0.0/24
+  machines:
+    box: {ip: 10.77.0.10, mem: 512m}
+    datasrv: {ip: 10.77.0.11, mem: 128m}
