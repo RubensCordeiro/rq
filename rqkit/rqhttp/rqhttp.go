@@ -105,7 +105,7 @@ func (c *Client) Do(r Req) *Response {
 	var raw []byte
 	if err == nil {
 		raw, err = io.ReadAll(res.Body)
-		res.Body.Close()
+		_ = res.Body.Close()
 	}
 	if err != nil {
 		c.fail(err)

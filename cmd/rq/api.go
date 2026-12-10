@@ -87,7 +87,7 @@ func (s httpServer) Me(ctx context.Context, token string) (identity, error) {
 	if err != nil {
 		return identity{}, s.requestError(ctx, err, s.base)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	switch {
 	case resp.StatusCode == http.StatusOK:
@@ -129,7 +129,7 @@ func (s httpServer) FetchCatalog(ctx context.Context, rawURL string) (catalogRep
 	if err != nil {
 		return catalogReply{}, s.requestError(ctx, err, target)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	reply := catalogReply{Status: resp.StatusCode, Elapsed: time.Since(start)}
 	if resp.StatusCode != http.StatusOK {
 		return reply, &ExitError{Code: exitOffline, Msg: fmt.Sprintf("%s answered %d", shown, resp.StatusCode)}
@@ -157,7 +157,7 @@ func (s httpServer) SubmitResult(ctx context.Context, token string, body []byte)
 		}
 		return submitReply{}, fmt.Errorf("%w: %v", errSiteUnreachable, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	reply := submitReply{Code: resp.StatusCode}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

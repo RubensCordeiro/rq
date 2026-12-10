@@ -20,7 +20,7 @@ func acquireLock(path string, pid int) (func(), error) {
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		holder := readPid(f)
-		f.Close()
+		_ = f.Close()
 		if holder == "" {
 			return nil, playerError("another rq command is running")
 		}
@@ -30,7 +30,7 @@ func acquireLock(path string, pid int) (func(), error) {
 	_, _ = f.WriteAt([]byte(strconv.Itoa(pid)+"\n"), 0)
 	return func() {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		f.Close()
+		_ = f.Close()
 	}, nil
 }
 

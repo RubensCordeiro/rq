@@ -54,11 +54,11 @@ func makeArchive(t *testing.T, items []item) []byte {
 			t.Fatal(err)
 		}
 		if flag == tar.TypeReg {
-			tw.Write([]byte(it.body))
+			_, _ = tw.Write([]byte(it.body))
 		}
 	}
-	tw.Close()
-	zw.Close()
+	_ = tw.Close()
+	_ = zw.Close()
 	return raw.Bytes()
 }
 
@@ -99,7 +99,7 @@ func newRig(t *testing.T, archive []byte) *rig {
 		}
 		if req.URL.Path == "/kits/files/"+r.sha+".tar.zst" {
 			r.hits.Add(1)
-			w.Write(r.archive)
+			_, _ = w.Write(r.archive)
 			return
 		}
 		http.NotFound(w, req)
@@ -139,7 +139,7 @@ func (r *rig) install() (Result, error) {
 func snapshot(t *testing.T, root string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -276,7 +276,7 @@ func TestAKitWhoseBytesDifferFromTheCatalogIsRefusedAndTheRepoIsUnchanged(t *tes
 	r.archive = tampered
 	before := snapshot(t, r.repo)
 	_, err := r.install()
-	wantKind(t, err, Integrity)
+	_ = wantKind(t, err, Integrity)
 	if !strings.Contains(err.Error(), "sha256") {
 		t.Errorf("message should name the hash: %v", err)
 	}
@@ -299,12 +299,12 @@ func TestAKitLongerThanTheCatalogSizePlusOneKBIsRefused(t *testing.T) {
 	r.opts.Entry.Kits["python-fastapi"] = kit
 	pad := make([]byte, 5000)
 	r.override = func(w http.ResponseWriter, req *http.Request) bool {
-		w.Write(r.archive)
-		w.Write(pad)
+		_, _ = w.Write(r.archive)
+		_, _ = w.Write(pad)
 		return true
 	}
 	_, err := r.install()
-	wantKind(t, err, Integrity)
+	_ = wantKind(t, err, Integrity)
 	if !strings.Contains(err.Error(), "size") {
 		t.Errorf("message: %v", err)
 	}
@@ -332,8 +332,8 @@ func TestACachedKitIsNotDownloadedAgain(t *testing.T) {
 func TestACachedKitThatNoLongerMatchesIsDownloadedAgain(t *testing.T) {
 	r := newRig(t, makeArchive(t, goodItems()))
 	dir := filepath.Join(r.cache, "kits")
-	os.MkdirAll(dir, 0o755)
-	os.WriteFile(filepath.Join(dir, r.sha+".tar.zst"), []byte("rotten"), 0o644)
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, r.sha+".tar.zst"), []byte("rotten"), 0o644)
 	if _, err := r.install(); err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +363,7 @@ func TestUnsafeArchivesAreRefusedAndLeaveNothingBehind(t *testing.T) {
 			r := newRig(t, makeArchive(t, items))
 			before := snapshot(t, r.repo)
 			_, err := r.install()
-			wantKind(t, err, Integrity)
+			_ = wantKind(t, err, Integrity)
 			after := snapshot(t, r.repo)
 			if len(after) != len(before) {
 				t.Errorf("repo changed:\n%v\n%v", before, after)
@@ -378,7 +378,7 @@ func TestUnsafeArchivesAreRefusedAndLeaveNothingBehind(t *testing.T) {
 func TestAnArchiveThatUnpacksToMoreThanTheCatalogSaysIsRefused(t *testing.T) {
 	r := newRig(t, makeArchive(t, []item{{name: "versions.yml", body: "x"}, {name: "big.bin", body: strings.Repeat("a", 2000)}}))
 	_, err := r.install()
-	wantKind(t, err, Integrity)
+	_ = wantKind(t, err, Integrity)
 	if !strings.Contains(err.Error(), "unpacked") {
 		t.Errorf("message: %v", err)
 	}
@@ -388,12 +388,12 @@ func TestAnAbsoluteKitsBaseURLOnAnotherHostIsRefused(t *testing.T) {
 	r := newRig(t, makeArchive(t, goodItems()))
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		r.hits.Add(100)
-		w.Write(r.archive)
+		_, _ = w.Write(r.archive)
 	}))
 	defer other.Close()
 	r.opts.KitsBaseURL = other.URL + "/files/"
 	_, err := r.install()
-	wantKind(t, err, Integrity)
+	_ = wantKind(t, err, Integrity)
 	if r.hits.Load() != 0 {
 		t.Fatal("rq contacted the other host")
 	}
@@ -403,7 +403,7 @@ func TestPlainHTTPToANonLoopbackHostIsRefused(t *testing.T) {
 	r := newRig(t, makeArchive(t, goodItems()))
 	r.opts.CatalogURL = "http://example.com/kits/catalog.json"
 	_, err := r.install()
-	wantKind(t, err, Integrity)
+	_ = wantKind(t, err, Integrity)
 }
 
 func TestARedirectIsRefused(t *testing.T) {
@@ -413,7 +413,7 @@ func TestARedirectIsRefused(t *testing.T) {
 		return true
 	}
 	_, err := r.install()
-	wantKind(t, err, Integrity)
+	_ = wantKind(t, err, Integrity)
 	if !strings.Contains(err.Error(), "redirect") {
 		t.Errorf("message: %v", err)
 	}
@@ -423,7 +423,7 @@ func TestAKitTheCatalogDoesNotHaveForThisLanguageIsAPlayerError(t *testing.T) {
 	r := newRig(t, makeArchive(t, goodItems()))
 	r.opts.Lang = "go"
 	_, err := r.install()
-	wantKind(t, err, Player)
+	_ = wantKind(t, err, Player)
 }
 
 func TestInstallRefusesWhenTheQuestFolderExists(t *testing.T) {
@@ -442,7 +442,7 @@ func TestAnUnreachableServerIsAnOfflineError(t *testing.T) {
 	r := newRig(t, makeArchive(t, goodItems()))
 	r.srv.Close()
 	_, err := r.install()
-	wantKind(t, err, Offline)
+	_ = wantKind(t, err, Offline)
 }
 
 func TestAHashThatIsNotHexCannotBuildACachePath(t *testing.T) {
@@ -451,7 +451,7 @@ func TestAHashThatIsNotHexCannotBuildACachePath(t *testing.T) {
 	kit.SHA256 = "../../x"
 	r.opts.Entry.Kits["python-fastapi"] = kit
 	_, err := r.install()
-	wantKind(t, err, Integrity)
+	_ = wantKind(t, err, Integrity)
 }
 
 func TestAQuestIdThatCouldEscapeTheQuestsFolderIsRefused(t *testing.T) {
@@ -459,6 +459,6 @@ func TestAQuestIdThatCouldEscapeTheQuestsFolderIsRefused(t *testing.T) {
 		r := newRig(t, makeArchive(t, goodItems()))
 		r.opts.Entry.Slug = slug
 		_, err := r.install()
-		wantKind(t, err, Integrity)
+		_ = wantKind(t, err, Integrity)
 	}
 }

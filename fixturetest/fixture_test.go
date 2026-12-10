@@ -49,7 +49,7 @@ func tester(t *testing.T) string {
 func TestMain(m *testing.M) {
 	code := m.Run()
 	if testerBin != "" {
-		os.RemoveAll(filepath.Dir(testerBin))
+		_ = os.RemoveAll(filepath.Dir(testerBin))
 	}
 	os.Exit(code)
 }
@@ -82,17 +82,17 @@ func counter() http.Handler {
 	var mu sync.Mutex
 	n := 0
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /count", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
-		json.NewEncoder(w).Encode(map[string]int{"count": n})
+		_ = json.NewEncoder(w).Encode(map[string]int{"count": n})
 	})
 	mux.HandleFunc("POST /hit", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		n++
-		json.NewEncoder(w).Encode(map[string]int{"count": n})
+		_ = json.NewEncoder(w).Encode(map[string]int{"count": n})
 	})
 	return mux
 }
@@ -151,13 +151,13 @@ func TestCountThatDoesNotRiseByThreeFailsS2R2(t *testing.T) {
 	n := 0
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /count", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]int{"count": n})
+		_ = json.NewEncoder(w).Encode(map[string]int{"count": n})
 	})
 	mux.HandleFunc("POST /hit", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		n += 2
 		mu.Unlock()
-		json.NewEncoder(w).Encode(map[string]int{"count": n})
+		_ = json.NewEncoder(w).Encode(map[string]int{"count": n})
 	})
 	_, p := run(t, mux, "S2")
 	st := statuses(p)
@@ -172,7 +172,7 @@ func TestCountThatDoesNotRiseByThreeFailsS2R2(t *testing.T) {
 func TestCountThatIsNotAnIntegerFailsS1R2(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {})
-	mux.HandleFunc("GET /count", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"count": "two"}`)) })
+	mux.HandleFunc("GET /count", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"count": "two"}`)) })
 	_, p := run(t, mux, "S1")
 	st := statuses(p)
 	if st["S1.R1"] != results.Pass || st["S1.R2"] != results.Fail {

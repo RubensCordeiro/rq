@@ -55,6 +55,9 @@ func printJSON(v any) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
-	os.Stdout.Write(b)
+	if _, err := os.Stdout.Write(b); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
 	return 0
 }

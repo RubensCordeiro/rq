@@ -61,5 +61,8 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Fprintln(os.Stderr, "status:", f.Status)
-	os.Stdout.Write(b)
+	if _, err := os.Stdout.Write(b); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 }
