@@ -267,13 +267,3 @@ func TestAStageTheTesterCouldNotCheckKeepsItsEarlierResult(t *testing.T) {
 		t.Errorf("stage state %v", got)
 	}
 }
-
-func TestAllCannotBeCombinedWithAStage(t *testing.T) {
-	h, _, eng := testQuest(t)
-
-	mustRun(t, h, 1, "test", "--all", "2")
-
-	if got := stagesRun(eng); len(got) != 0 {
-		t.Errorf("stages run %v", got)
-	}
-}

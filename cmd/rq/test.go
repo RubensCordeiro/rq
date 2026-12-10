@@ -29,6 +29,7 @@ const (
 	hardStopGrace  = 15 * time.Second
 	appReadyWait   = 30 * time.Second
 	testerLogLines = 20
+	antiCheatRunID = "AC"
 
 	msgEveryStagePassed = "Every Stage has passed. Run rq test --all for the whole Gate."
 )
@@ -41,6 +42,7 @@ var testCommand = command{
 	flags: func(fs *flag.FlagSet, a *Args) {
 		fs.BoolVar(&a.NoSubmit, "no-submit", false, "")
 		fs.BoolVar(&a.All, "all", false, "")
+		fs.Bool("no-quality", false, "")
 	},
 	run: runTest,
 }
@@ -51,7 +53,10 @@ var (
 )
 
 func runTest(ctx context.Context, env Env, args Args) (Report, error) {
-	if len(args.Pos) > 1 || args.All && len(args.Pos) > 0 {
+	if args.All && len(args.Pos) > 0 {
+		return Report{}, playerError("--all cannot be combined with a Stage number or an Extension id")
+	}
+	if len(args.Pos) > 1 {
 		return Report{}, playerError("usage: rq test [N | X<n> | --all]")
 	}
 	q, err := loadQuestStack(env, args)
@@ -141,14 +146,33 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	}
 
 	var outcomes []stageOutcome
-	for _, stage := range stages {
-		o, err := runStage(ctx, env, eng, q, stage, ri, lab)
+	run := func(id string) (bool, error) {
+		o, err := runStage(ctx, env, eng, q, id, ri, lab)
 		if err != nil {
-			return Report{}, err
+			return false, err
 		}
 		outcomes = append(outcomes, o)
-		if !o.passed() {
+		return o.passed(), nil
+	}
+	passed := true
+	for _, stage := range stages {
+		if passed, err = run(stage); err != nil {
+			return Report{}, err
+		}
+		if !passed {
 			break
+		}
+	}
+	if args.All && passed && len(man.AntiCheat) > 0 {
+		if passed, err = run(antiCheatRunID); err != nil {
+			return Report{}, err
+		}
+	}
+	if args.All && passed {
+		for _, x := range man.Extensions {
+			if _, err := run(x.ID); err != nil {
+				return Report{}, err
+			}
 		}
 	}
 
@@ -178,7 +202,7 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		ConfigHash:   hashes.Config,
 		RepoTreeHash: hashes.Tree,
 		StartedAt:    ri.started.UTC().Format(time.RFC3339),
-		Gate:         gate,
+		Gate:         slices.Concat(gate, man.AntiCheat),
 		Describe:     described,
 	})
 	if err != nil {
@@ -367,12 +391,26 @@ func (o stageOutcome) stage() results.PartStage {
 }
 
 func findStage(p results.Part, id string) (results.PartStage, bool) {
-	for _, s := range slices.Concat(p.Stages, p.Extensions) {
+	if id == antiCheatRunID {
+		return joinAntiCheat(p.AntiCheat)
+	}
+	for _, s := range slices.Concat(p.Stages, p.AntiCheat, p.Extensions) {
 		if s.ID == id {
 			return s, true
 		}
 	}
 	return results.PartStage{}, false
+}
+
+// The Tester is started once for "AC" but reports each anti-cheat check on its own.
+func joinAntiCheat(checks []results.PartStage) (results.PartStage, bool) {
+	all := results.PartStage{ID: antiCheatRunID, Status: results.Pass}
+	for _, s := range checks {
+		if s.Status != results.Pass && all.Status != results.Error {
+			all.Status = s.Status
+		}
+	}
+	return all, len(checks) > 0
 }
 
 func (o stageOutcome) passed() bool {
@@ -451,13 +489,26 @@ func errorPart(done []results.Part, ri runInfo, stage string) results.Part {
 		ChallengeVersion: ri.man.ChallengeVersion,
 		Status:           results.Error,
 		Integrity:        results.IntegrityOK,
-		Stages:           []results.PartStage{{ID: stage, Status: results.Error, Requirements: []results.PartRequirement{}}},
+		Stages:           []results.PartStage{},
 		Meta:             results.PartMeta{Seed: ri.seed, Nonce: ri.nonce},
 	}
 	if len(done) > 0 {
 		first := done[0]
 		p.Version, p.Challenge, p.ChallengeVersion = first.Version, first.Challenge, first.ChallengeVersion
 		p.Meta.Seed, p.Meta.Nonce = first.Meta.Seed, first.Meta.Nonce
+	}
+	entry := func(id string) results.PartStage {
+		return results.PartStage{ID: id, Status: results.Error, Requirements: []results.PartRequirement{}}
+	}
+	switch {
+	case stage == antiCheatRunID:
+		for _, id := range ri.man.AntiCheat {
+			p.AntiCheat = append(p.AntiCheat, entry(id))
+		}
+	case extensionArg.MatchString(stage):
+		p.Extensions = []results.PartStage{entry(stage)}
+	default:
+		p.Stages = []results.PartStage{entry(stage)}
 	}
 	return p
 }
@@ -495,12 +546,23 @@ func extensionStatus(o stageOutcome, run results.Status) results.Status {
 func testReport(outcomes []stageOutcome, file results.File, status results.Status, extension string, latest map[string]string, ri runInfo, elapsed time.Duration) Report {
 	var b strings.Builder
 	stages := []stageJSON{}
-	passed := 0
+	var antiCheat, extensions []stageJSON
+	passed, extensionsPassed := 0, 0
 	for _, o := range outcomes {
-		if o.passed() {
-			passed++
+		switch {
+		case o.id == antiCheatRunID:
+			antiCheat = o.renderAntiCheat(&b, ri.man.AntiCheat)
+		case extensionArg.MatchString(o.id):
+			extensions = append(extensions, o.render(&b))
+			if o.passed() {
+				extensionsPassed++
+			}
+		default:
+			stages = append(stages, o.render(&b))
+			if o.passed() {
+				passed++
+			}
 		}
-		stages = append(stages, o.render(&b))
 	}
 	for _, s := range file.Stages {
 		if s.Status == results.NotRun && !slices.ContainsFunc(outcomes, func(o stageOutcome) bool { return o.id == s.ID }) {
@@ -513,6 +575,9 @@ func testReport(outcomes []stageOutcome, file results.File, status results.Statu
 		what = "Extension " + extension
 	}
 	fmt.Fprintf(&b, "%s: %s in %d s", status, what, int(elapsed.Round(time.Second)/time.Second))
+	if extension == "" && len(extensions) > 0 {
+		fmt.Fprintf(&b, "\nExtensions: %d of %d passed", extensionsPassed, len(extensions))
+	}
 	exit := exitOK
 	switch status {
 	case results.Fail:
@@ -526,8 +591,11 @@ func testReport(outcomes []stageOutcome, file results.File, status results.Statu
 		"run_dir":   ri.dir,
 		"nonce":     ri.nonce,
 	}
-	if extension != "" {
-		fields["extensions"], stages = stages, nil
+	if antiCheat != nil {
+		fields["anti_cheat"] = antiCheat
+	}
+	if extensions != nil {
+		fields["extensions"] = extensions
 	}
 	fields["stages"] = stageList(ri.man, latest, stages)
 	return Report{Text: b.String(), Exit: exit, Fields: fields}
@@ -553,6 +621,27 @@ func notRunJSON(s results.Stage) stageJSON {
 	out := stageJSON{ID: s.ID, Status: string(s.Status), Requirements: []requirementJSON{}}
 	for _, r := range s.Requirements {
 		out.Requirements = append(out.Requirements, requirementJSON{ID: r.ID, Status: string(r.Status), Code: r.Code, Message: r.Message})
+	}
+	return out
+}
+
+func (o stageOutcome) renderAntiCheat(b *strings.Builder, ids []string) []stageJSON {
+	var out []stageJSON
+	if o.kind != outcomeStage {
+		run := o.render(b)
+		for _, id := range ids {
+			run.ID = id
+			out = append(out, run)
+		}
+		return out
+	}
+	for _, check := range o.part.AntiCheat {
+		o.id = check.ID
+		entry := o.render(b)
+		for i := range entry.Requirements {
+			entry.Requirements[i].Params = nil
+		}
+		out = append(out, entry)
 	}
 	return out
 }
