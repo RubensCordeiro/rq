@@ -89,7 +89,6 @@ type outcome struct {
 
 type T struct {
 	id       string
-	seed     string
 	rng      *rand.Rand
 	ctx      context.Context
 	manifest Manifest
@@ -218,7 +217,7 @@ func (t *T) Logf(format string, args ...any) {
 
 func (t *T) Rand() *rand.Rand {
 	if t.rng == nil {
-		t.rng = NewRand(t.seed, t.id)
+		t.rng = NewRand(t.Seed(), t.id)
 	}
 	return t.rng
 }
@@ -354,7 +353,7 @@ func runRequirement(cfg Config, env runEnv, m Manifest, sc *scope, r Requirement
 	limit := timeoutOf(r)
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	t := &T{id: r.ID, seed: env.seed, ctx: ctx, manifest: m, builtins: cfg.Builtins, env: cfg.Env, limit: limit, scope: sc}
+	t := &T{id: r.ID, ctx: ctx, manifest: m, builtins: cfg.Builtins, env: cfg.Env, limit: limit, scope: sc}
 	begin := time.Now()
 	grace := cfg.Grace
 	if grace == 0 {

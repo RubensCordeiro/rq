@@ -1,0 +1,5 @@
+id: seeddemo
+challenge_version: 1.0.0
+kind: challenge
+stages:
+  - id: S1
