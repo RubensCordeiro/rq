@@ -1,0 +1,6 @@
+id: startdemo
+challenge_version: 1.0.0
+kind: challenge
+channels: [exec]
+stages:
+  - id: S1

@@ -104,4 +104,7 @@ var (
 	MsgNetShortRead   = builtinMsg("rq.net.short_read")
 	MsgNetClosedEarly = builtinMsg("rq.net.closed_early")
 	MsgNetNoDelimiter = builtinMsg("rq.net.no_delimiter")
+
+	MsgExecStartFailed  = builtinMsg("rq.exec.start_failed")
+	MsgExecNotListening = builtinMsg("rq.exec.not_listening")
 )

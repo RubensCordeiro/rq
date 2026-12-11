@@ -62,6 +62,9 @@ var builtin = []BuiltinMessage{
 	{"rq.net.short_read", "read {got:int} bytes, expected {want:int}"},
 	{"rq.net.closed_early", "the connection closed after {got:int} bytes, expected {want:int}"},
 	{"rq.net.no_delimiter", "read {got:int} bytes and did not find the end marker"},
+
+	{"rq.exec.start_failed", "the program on {machine:id} stopped with exit code {exit_code:int} before its port opened"},
+	{"rq.exec.not_listening", "nothing listened on port {port:id} within {limit:ms}"},
 }
 
 func Builtin() []BuiltinMessage {

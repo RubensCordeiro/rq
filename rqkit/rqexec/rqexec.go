@@ -34,6 +34,7 @@ type Machine struct {
 	t    *rqkit.T
 	name string
 	slot *slot
+	pl   *pool
 	cfg  execConfig
 	mc   machineConfig
 }
@@ -124,7 +125,7 @@ func On(t *rqkit.T, machine string) *Machine {
 		misuse(t, "machine %q is not in RQ_EXEC", machine)
 	}
 	p := core.Shared(t, channel, func() *pool { return &pool{slots: map[string]*slot{}} })
-	m := &Machine{t: t, name: machine, slot: p.slot(machine), cfg: cfg, mc: mc}
+	m := &Machine{t: t, name: machine, slot: p.slot(machine), pl: p, cfg: cfg, mc: mc}
 	m.connect(p)
 	return m
 }
@@ -167,6 +168,12 @@ func (m *Machine) connect(p *pool) *ssh.Client {
 	}
 	m.slot.client = c
 	return c
+}
+
+func (m *Machine) liveClient() *ssh.Client {
+	m.pl.mu.Lock()
+	defer m.pl.mu.Unlock()
+	return m.slot.client
 }
 
 func (m *Machine) drop(c *ssh.Client) {
@@ -276,18 +283,7 @@ func knownAlgorithms(hostKeys ssh.HostKeyCallback, addr string, remote net.Addr)
 const defaultTimeout = 10 * time.Second
 
 func (m *Machine) Run(c Cmd) Result {
-	if c.As == "" {
-		c.As = asPlayer
-	}
-	m.allow(c.As)
-	if (len(c.Argv) == 0) == (c.Script == "") {
-		misuse(m.t, "set exactly one of Argv and Script")
-	}
-	for name := range c.Env {
-		if !envName.MatchString(name) {
-			misuse(m.t, "env name %q must match %s", name, envName)
-		}
-	}
+	m.validate(&c)
 	leave := core.Enter(m.t, channel, core.Player)
 	defer leave()
 	stdout, stderr := &capped{}, &capped{}
@@ -330,6 +326,21 @@ func (m *Machine) Run(c Cmd) Result {
 	r.Stderr, cutErr = stderr.result()
 	r.Truncated = cutOut || cutErr
 	return r
+}
+
+func (m *Machine) validate(c *Cmd) {
+	if c.As == "" {
+		c.As = asPlayer
+	}
+	m.allow(c.As)
+	if (len(c.Argv) == 0) == (c.Script == "") {
+		misuse(m.t, "set exactly one of Argv and Script")
+	}
+	for name := range c.Env {
+		if !envName.MatchString(name) {
+			misuse(m.t, "env name %q must match %s", name, envName)
+		}
+	}
 }
 
 const (
