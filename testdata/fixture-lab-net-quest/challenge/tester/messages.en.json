@@ -1,0 +1,70 @@
+{
+  "challenge": "fixture/lab-net",
+  "messages": {
+    "answers_fixed_data": {
+      "en": "the relay answered like fixed data",
+      "tip": "ask the server for every line",
+      "params": {}
+    },
+    "count_wrong": {
+      "en": "the server counted {got} connections, expected {want}",
+      "tip": "ask the server once for each line",
+      "params": {
+        "got": "int",
+        "want": "int"
+      }
+    },
+    "extra_ports": {
+      "en": "{count} ports other than 8080 are open on the box",
+      "tip": "listen for clients on TCP port 8080 only",
+      "params": {
+        "count": "int"
+      }
+    },
+    "not_closed": {
+      "en": "the relay did not close the connection after the message",
+      "tip": "close the client's connection right after sending the error line",
+      "params": {}
+    },
+    "slow_answer": {
+      "en": "the relay answered in {got}, expected at most {limit}",
+      "tip": "a refusal comes back at once, so answer the client as soon as the connect fails",
+      "params": {
+        "got": "ms",
+        "limit": "ms"
+      }
+    },
+    "udp_wrong": {
+      "en": "the datagram did not come back in capitals",
+      "tip": "listen on UDP port 8081, send each datagram to server:9001 and send its reply back to the sender",
+      "params": {}
+    },
+    "wrong_answer": {
+      "en": "the relay did not answer with the line in capitals",
+      "tip": "send the server's reply back as it is, with its newline",
+      "params": {}
+    },
+    "wrong_message": {
+      "en": "the relay did not send the upstream {want} line",
+      "tip": "tell a silence (no answer in time) apart from a refusal (the connection is turned away)",
+      "params": {
+        "want": "id"
+      }
+    }
+  },
+  "titles": {
+    "S1": "It relays",
+    "S1.R1": "the relay listens on TCP port 8080 within 5 seconds",
+    "S1.R2": "a line sent to the relay comes back in capitals",
+    "S1.R3": "the relay asks the server once for one line",
+    "S1.R4": "8080 is the only port open from 8070 to 8090",
+    "S2": "It gives up on silence",
+    "S2.R1": "when the router drops the traffic the client gets the timeout line within 4 seconds and is closed",
+    "S2.R2": "once the traffic flows again a new client gets its answer",
+    "S3": "It reports a refusal",
+    "S3.R1": "when the server refuses the client gets the refused line within 1 second",
+    "S3.R2": "once the server accepts again a new client gets its answer",
+    "X1": "It relays UDP too",
+    "X1.R1": "a datagram sent to port 8081 comes back in capitals"
+  }
+}

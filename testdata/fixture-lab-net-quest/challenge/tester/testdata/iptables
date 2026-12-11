@@ -1,0 +1,22 @@
+#!/bin/bash
+dir=$(dirname "$0")
+rules="$dir/rules"
+echo "$*" >> "$dir/calls"
+case "$1" in
+-I)
+	shift 2
+	echo "$*" >> "$rules"
+	;;
+-D)
+	shift 2
+	grep -qxF -- "$*" "$rules" 2>/dev/null || { echo "iptables: Bad rule" >&2; exit 1; }
+	grep -vxF -- "$*" "$rules" > "$rules.new" || true
+	mv "$rules.new" "$rules"
+	;;
+-F)
+	: > "$rules"
+	;;
+*)
+	exit 2
+	;;
+esac
