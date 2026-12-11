@@ -42,10 +42,10 @@ func questWith(t *testing.T, engine stack.Engine, files map[string]string) (stac
 	return s, filepath.Join(repo.Dir, ".rq", "keys", "fixture-lab")
 }
 
-func TestLabEnvHasTheKeysFolderTheUserAndTheSudoListOfEachMachine(t *testing.T) {
+func TestLabEnvHasTheKeysFolderTheUserAndTheSudoListOfEachDoorMachine(t *testing.T) {
 	s, keys := questWith(t, &stacktest.Fake{}, map[string]string{
-		"quest.yml":               labQuestYml,
-		"challenge/challenge.yml": "id: fixture/lab\nexec_as:\n  datasrv: [player, root]\n",
+		"quest.yml":               doorsQuestYml,
+		"challenge/challenge.yml": "id: fixture/lab\nexec_as:\n  datasrv: [root]\n",
 	})
 
 	got, err := s.ComposeEnv()
@@ -65,6 +65,25 @@ func TestLabEnvHasTheKeysFolderTheUserAndTheSudoListOfEachMachine(t *testing.T) 
 	}
 }
 
+func TestLabEnvGivesATestablePeerPlayerOnlyUnlessExecAsListsRoot(t *testing.T) {
+	for _, execAs := range []string{"", "exec_as:\n  box: [player]\n", "exec_as:\n  datasrv: [player]\n"} {
+		s, _ := questWith(t, &stacktest.Fake{}, map[string]string{
+			"quest.yml":               doorsQuestYml,
+			"challenge/challenge.yml": "id: fixture/lab\n" + execAs,
+		})
+
+		got, err := s.ComposeEnv()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		want := []string{"RQ_TESTER_SUDO_BOX=player", "RQ_TESTER_SUDO_DATASRV=player"}
+		if len(got) != 5 || !reflect.DeepEqual(got[3:], want) {
+			t.Errorf("%q: got %q, want it to end with %q", execAs, got, want)
+		}
+	}
+}
+
 func TestLabEnvIsEmptyForAServicesQuest(t *testing.T) {
 	s, _ := questWith(t, &stacktest.Fake{}, map[string]string{
 		"quest.yml":               "id: fixture/lab\nsandbox:\n  kind: services\nservices: [db]\n",
@@ -79,7 +98,7 @@ func TestLabEnvIsEmptyForAServicesQuest(t *testing.T) {
 }
 
 func TestLabEnvOfALabWithoutAChallengeGivesPlayerOnly(t *testing.T) {
-	s, _ := questWith(t, &stacktest.Fake{}, map[string]string{"quest.yml": labQuestYml})
+	s, _ := questWith(t, &stacktest.Fake{}, map[string]string{"quest.yml": doorsQuestYml})
 
 	got, err := s.ComposeEnv()
 	if err != nil {

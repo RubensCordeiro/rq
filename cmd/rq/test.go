@@ -121,6 +121,9 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	if err := facts.Check(man, stages, env.Probes); err != nil {
 		return Report{}, fault(err)
 	}
+	if err := stack.CheckExecAs(q.machines, man); err != nil {
+		return Report{}, err
+	}
 	eng, err := readyEngine(ctx, env)
 	if err != nil {
 		return Report{}, err

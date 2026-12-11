@@ -57,9 +57,9 @@ func TestUpJSONListsTheNetworksAndTheAddressesOfEachMachineByNetworkName(t *test
 				t.Errorf("networks %v, want %v", out["networks"], networks)
 			}
 			machines := []any{
-				map[string]any{"name": "box", "address": "10.77.0.10", "addresses": map[string]any{"lab": "10.77.0.10"}, "status": "up"},
-				map[string]any{"name": "router", "address": "10.77.0.12", "addresses": map[string]any{"lab": "10.77.0.12", "lab2": "10.77.1.12"}, "status": "up"},
-				map[string]any{"name": "server", "address": "10.77.1.11", "addresses": map[string]any{"lab2": "10.77.1.11"}, "status": "up"},
+				map[string]any{"name": "box", "address": "10.77.0.10", "addresses": map[string]any{"lab": "10.77.0.10"}, "status": "up", "door": true},
+				map[string]any{"name": "router", "address": "10.77.0.12", "addresses": map[string]any{"lab": "10.77.0.12", "lab2": "10.77.1.12"}, "status": "up", "door": false},
+				map[string]any{"name": "server", "address": "10.77.1.11", "addresses": map[string]any{"lab2": "10.77.1.11"}, "status": "up", "door": false},
 			}
 			if !reflect.DeepEqual(out["machines"], machines) {
 				t.Errorf("machines %v, want %v", out["machines"], machines)

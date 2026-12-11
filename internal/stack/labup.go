@@ -23,6 +23,9 @@ const (
 func (s Stack) KnownHostsFile() string { return filepath.Join(s.keysDir(), "known_hosts") }
 
 func (s Stack) UpLab(ctx context.Context, p Project, wait time.Duration) error {
+	if err := s.checkExecAs(); err != nil {
+		return err
+	}
 	if err := s.MakeRoom(ctx, p.Name); err != nil {
 		return err
 	}
@@ -39,11 +42,7 @@ func (s Stack) UpLab(ctx context.Context, p Project, wait time.Duration) error {
 	if err := s.engine.Up(ctx, p, UpOpts{WaitTimeout: wait}); err != nil {
 		return s.explainUpFailure(ctx, p, err)
 	}
-	machines, err := s.quest.Machines()
-	if err != nil {
-		return err
-	}
-	return s.KnownHosts(ctx, keyMounted(machines))
+	return s.KnownHosts(ctx)
 }
 
 func (s Stack) prepareLab(p Project) (Project, error) {
@@ -56,17 +55,6 @@ func (s Stack) prepareLab(p Project) (Project, error) {
 	}
 	p.Env = append(slices.Clone(p.Env), env...)
 	return p, nil
-}
-
-// Only the box mounts the key until peers can be marked testable.
-func keyMounted(machines []practice.Machine) []practice.Machine {
-	var out []practice.Machine
-	for _, m := range machines {
-		if m.Name == "box" {
-			out = append(out, m)
-		}
-	}
-	return out
 }
 
 func (c Container) ready() bool { return c.State == "running" && c.Health == "healthy" }

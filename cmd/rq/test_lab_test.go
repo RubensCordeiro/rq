@@ -19,7 +19,7 @@ const labChallengeYML = `id: fixture/lab
 title: Fixture Lab
 challenge_version: 1.0.0
 exec_as:
-  box: [player, root]
+  box: [player]
 stages:
   - id: S1
     name: It runs
@@ -84,11 +84,37 @@ func TestALabTesterGetsRQSandboxLabAndRQExecForTheBoxDoor(t *testing.T) {
 		"key_file":         "/run/rq/keys/tester",
 		"known_hosts_file": "/run/rq/keys/known_hosts",
 		"machines": map[string]any{
-			"box": map[string]any{"host": "box", "port": float64(2222), "user": "tester", "as": []any{"player", "root"}},
+			"box": map[string]any{"host": "box", "port": float64(2222), "user": "tester", "as": []any{"player"}},
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("RQ_EXEC %v, want %v", got, want)
+	}
+}
+
+func TestExecAsThatNamesAMachineWithoutADoorExitsTwoBeforeAnythingStarts(t *testing.T) {
+	for name, c := range map[string]struct{ execAs, machine string }{
+		"a peer that is not testable": {"  datasrv: [player]\n", "datasrv"},
+		"a machine not in quest.yml":  {"  ghost: [root]\n", "ghost"},
+		"root on the box":             {"  box: [player, root]\n", "box"},
+		"a value that is not a user":  {"  box: [tester]\n", "box"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, repo, eng := labTestQuest(t)
+			challenge := strings.Replace(labChallengeYML, "  box: [player]\n", c.execAs, 1)
+			if err := os.WriteFile(filepath.Join(repo, "quests/fixture-lab/challenge/challenge.yml"), []byte(challenge), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			code := h.run("test", "1")
+
+			if code != 2 || !strings.Contains(h.stderr.String(), c.machine) || !strings.Contains(h.stderr.String(), "exec_as") {
+				t.Errorf("exit %d, stderr %q; want 2 and a line naming exec_as and %s", code, h.stderr.String(), c.machine)
+			}
+			if calls := eng.Calls(); len(calls) != 0 {
+				t.Errorf("the engine was called: %+v", calls)
+			}
+		})
 	}
 }
 

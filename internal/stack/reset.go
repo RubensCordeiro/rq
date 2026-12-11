@@ -43,7 +43,7 @@ func (s Stack) recreate(ctx context.Context, p Project, machines []practice.Mach
 	if err := s.engine.Up(ctx, p, UpOpts{Services: services, ForceRecreate: true, WaitTimeout: s.ResetBudget}); err != nil {
 		return s.explainUpFailure(ctx, p, err)
 	}
-	if err := s.KnownHosts(ctx, keyMounted(machines)); err != nil {
+	if err := s.KnownHosts(ctx); err != nil {
 		return err
 	}
 	return s.offline(ctx, egress)
@@ -58,7 +58,7 @@ func (s Stack) Offline(ctx context.Context, p Project) error {
 }
 
 func (s Stack) offline(ctx context.Context, egress string) error {
-	return s.engine.Network(ctx, NetDisconnect, egress, containerPrefix+"box")
+	return s.engine.Network(ctx, NetDisconnect, egress, containerPrefix+boxMachine)
 }
 
 func (s Stack) Running(ctx context.Context, p Project) (ready, none bool, err error) {
@@ -90,7 +90,7 @@ func (s Stack) tooSlow(ctx context.Context, p Project, machines []practice.Machi
 	}
 	// With every machine ready, the time went into the steps on the box.
 	if len(slow) == 0 {
-		slow = []string{"box"}
+		slow = []string{boxMachine}
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "reset took longer than %g s: %s was too slow", s.ResetBudget.Seconds(), strings.Join(slow, ", "))

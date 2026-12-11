@@ -21,7 +21,7 @@ type execEnv struct {
 }
 
 func (s Stack) ExecEnv() (string, error) {
-	machines, err := s.quest.Machines()
+	doors, _, err := s.doors()
 	if err != nil {
 		return "", err
 	}
@@ -34,12 +34,8 @@ func (s Stack) ExecEnv() (string, error) {
 		KnownHostsFile: path.Join(testerKeysDir, "known_hosts"),
 		Machines:       map[string]execMachine{},
 	}
-	for _, m := range keyMounted(machines) {
-		as := challenge.ExecAs[m.Name]
-		if len(as) == 0 {
-			as = []string{"player"}
-		}
-		env.Machines[m.Name] = execMachine{Host: m.Name, Port: doorPort, User: "tester", As: as}
+	for _, m := range doors {
+		env.Machines[m.Name] = execMachine{Host: m.Name, Port: doorPort, User: "tester", As: execAsFor(m, challenge)}
 	}
 	b, err := json.Marshal(env)
 	return string(b), err

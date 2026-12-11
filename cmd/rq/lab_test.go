@@ -45,7 +45,7 @@ func labQuestWith(t *testing.T, questYML string) (*harness, string, *stacktest.F
 	for path, body := range map[string]string{
 		"compose.yml":             "services: {}\nnetworks:\n  egress: {}\n",
 		"quest.yml":               questYML,
-		"challenge/challenge.yml": "id: fixture/lab\nexec_as:\n  box: [player, root]\n",
+		"challenge/challenge.yml": "id: fixture/lab\nexec_as:\n  box: [player]\n",
 	} {
 		full := filepath.Join(dir, path)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -133,8 +133,7 @@ func TestLabUpMakesTheKeyThenRunsComposeUpThenWritesKnownHosts(t *testing.T) {
 		"RQ_KEYS_DIR=" + keys,
 		"RQ_UID=" + strconv.Itoa(os.Getuid()),
 		"RQ_GID=" + strconv.Itoa(os.Getgid()),
-		"RQ_TESTER_SUDO_BOX=player,root",
-		"RQ_TESTER_SUDO_DATASRV=player",
+		"RQ_TESTER_SUDO_BOX=player",
 	}
 	if !slices.Equal(up.Project.Env, wantEnv) {
 		t.Errorf("env %v, want %v", up.Project.Env, wantEnv)
@@ -199,8 +198,8 @@ func TestLabUpAndStartJSONListTheProjectTheMachinesAndKnownHosts(t *testing.T) {
 
 			out := h.json()
 			machines := []any{
-				map[string]any{"name": "box", "address": "10.77.0.10", "addresses": map[string]any{"lab": "10.77.0.10"}, "status": "up"},
-				map[string]any{"name": "datasrv", "address": "10.77.0.11", "addresses": map[string]any{"lab": "10.77.0.11"}, "status": "up"},
+				map[string]any{"name": "box", "address": "10.77.0.10", "addresses": map[string]any{"lab": "10.77.0.10"}, "status": "up", "door": true},
+				map[string]any{"name": "datasrv", "address": "10.77.0.11", "addresses": map[string]any{"lab": "10.77.0.11"}, "status": "up", "door": false},
 			}
 			if out["project"] != labProject || !reflect.DeepEqual(out["machines"], machines) {
 				t.Errorf("json %v", out)
