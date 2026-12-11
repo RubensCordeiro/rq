@@ -110,6 +110,12 @@ func TestBuiltinMessagesExistAndRender(t *testing.T) {
 		{rqkit.MsgExecAuth, "rq.error.exec_auth", map[string]any{"machine": "box"}},
 		{rqkit.MsgExecFileMissing, "rq.exec.file_missing", map[string]any{"path": "/work/out.txt"}},
 		{rqkit.MsgExecAsRefused, "rq.error.exec_as_refused", map[string]any{"machine": "box", "as": "root"}},
+
+		{rqkit.MsgNetRefused, "rq.net.refused", map[string]any{"addr": "127.0.0.1:8080"}},
+		{rqkit.MsgNetReset, "rq.net.reset", map[string]any{"addr": "127.0.0.1:8080"}},
+		{rqkit.MsgNetShortRead, "rq.net.short_read", map[string]any{"got": 4, "want": 10}},
+		{rqkit.MsgNetClosedEarly, "rq.net.closed_early", map[string]any{"got": 4, "want": 10}},
+		{rqkit.MsgNetNoDelimiter, "rq.net.no_delimiter", map[string]any{"got": 7}},
 	}
 	for _, c := range cases {
 		if c.m.Code() != c.code {

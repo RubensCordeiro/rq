@@ -142,6 +142,12 @@ func TestEveryBuiltinRqCodeRendersWithSampleParameters(t *testing.T) {
 		{"rq.error.probe_failed", map[string]any{"probe": "inspect"}, "rq could not collect inspect"},
 		{"rq.probe.skipped", map[string]any{"probe": "scan"}, "scan did not run because an earlier step failed"},
 		{"rq.error.facts_changed", nil, "facts.json changed after rq wrote it"},
+
+		{"rq.net.refused", map[string]any{"addr": "127.0.0.1:8080"}, "connection to 127.0.0.1:8080 refused"},
+		{"rq.net.reset", map[string]any{"addr": "127.0.0.1:8080"}, "127.0.0.1:8080 reset the connection"},
+		{"rq.net.short_read", map[string]any{"got": 4, "want": 10}, "read 4 bytes, expected 10"},
+		{"rq.net.closed_early", map[string]any{"got": 4, "want": 10}, "the connection closed after 4 bytes, expected 10"},
+		{"rq.net.no_delimiter", map[string]any{"got": 7}, "read 7 bytes and did not find the end marker"},
 	}
 	for _, c := range cases {
 		got, err := results.Render(results.Catalog{}, c.code, c.params, "en")
@@ -216,6 +222,12 @@ func TestBuiltinCodesKeepTheirParameterNamesAndKinds(t *testing.T) {
 		"rq.probe.skipped":            {"probe": "id"},
 		"rq.error.probe_failed":       {"probe": "id"},
 		"rq.probe.player_failed":      {"probe": "id", "exit_code": "int"},
+
+		"rq.net.refused":      {"addr": "id"},
+		"rq.net.reset":        {"addr": "id"},
+		"rq.net.short_read":   {"got": "int", "want": "int"},
+		"rq.net.closed_early": {"got": "int", "want": "int"},
+		"rq.net.no_delimiter": {"got": "int"},
 	}
 	built := results.Builtin()
 	if len(built) != len(golden) {
