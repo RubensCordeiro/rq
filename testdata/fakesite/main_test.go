@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -163,5 +164,77 @@ func TestResultsListsADebriefForEachStageThatPassedForTheFirstTime(t *testing.T)
 		if b, _ := json.Marshal(got); string(b) != want {
 			t.Errorf("debriefs = %s, want %s", b, want)
 		}
+	}
+}
+
+func postJSON(t *testing.T, url, body string) (int, map[string]any) {
+	t.Helper()
+	resp, err := http.Post(url, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	out := map[string]any{}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, out
+}
+
+func deviceSite(t *testing.T, mode string) string {
+	t.Helper()
+	h, err := withDevice(newKitsHandler([]byte(sampleCatalog), ""), mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func pollAnswers(t *testing.T, mode string, n int) []string {
+	t.Helper()
+	base := deviceSite(t, mode)
+	status, code := postJSON(t, base+"/api/v1/device/code", `{"label":"x"}`)
+	if status != 200 || code["user_code"] != "TEST-CODE" || code["verification_uri"] != base+"/device" || code["interval"] != float64(1) || code["device_code"] == "" {
+		t.Fatalf("code answer: %d %v", status, code)
+	}
+	var got []string
+	for range n {
+		status, body := postJSON(t, base+"/api/v1/device/token", `{"device_code":"`+code["device_code"].(string)+`"}`)
+		if status == 200 {
+			got = append(got, "token:"+body["access_token"].(string))
+		} else {
+			got = append(got, body["error"].(string))
+		}
+	}
+	return got
+}
+
+func TestDeviceModesAnswerPendingThenTheirOutcome(t *testing.T) {
+	cases := map[string][]string{
+		"ok":     {"authorization_pending", "authorization_pending", "token:test-token"},
+		"slow":   {"slow_down", "token:test-token"},
+		"deny":   {"access_denied", "access_denied"},
+		"expire": {"expired_token", "expired_token"},
+	}
+	for mode, want := range cases {
+		if got := pollAnswers(t, mode, len(want)); !slices.Equal(got, want) {
+			t.Fatalf("%s: got %v want %v", mode, got, want)
+		}
+	}
+}
+
+func TestDeviceTokenWithAnUnknownDeviceCodeIsInvalidGrant(t *testing.T) {
+	base := deviceSite(t, "ok")
+	status, body := postJSON(t, base+"/api/v1/device/token", `{"device_code":"nope"}`)
+	if status != 400 || body["error"] != "invalid_grant" {
+		t.Fatalf("%d %v", status, body)
+	}
+}
+
+func TestAnUnknownDeviceModeIsRefused(t *testing.T) {
+	if _, err := withDevice(http.NewServeMux(), "bogus"); err == nil {
+		t.Fatal("want an error")
 	}
 }

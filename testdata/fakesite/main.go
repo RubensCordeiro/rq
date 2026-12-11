@@ -129,6 +129,64 @@ func withSwitches(next http.Handler, fail, reject string) (http.Handler, error) 
 	}), nil
 }
 
+const fakeDeviceCode = "test-device-code"
+
+func withDevice(next http.Handler, mode string) (http.Handler, error) {
+	var script []string
+	switch mode {
+	case "":
+		return next, nil
+	case "ok":
+		script = []string{"authorization_pending", "authorization_pending", ""}
+	case "slow":
+		script = []string{"slow_down", ""}
+	case "deny":
+		script = []string{"access_denied"}
+	case "expire":
+		script = []string{"expired_token"}
+	default:
+		return nil, fmt.Errorf("-device wants ok, deny, expire or slow, got %q", mode)
+	}
+	var mu sync.Mutex
+	polls := 0
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || (r.URL.Path != "/api/v1/device/code" && r.URL.Path != "/api/v1/device/token") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/v1/device/code" {
+			json.NewEncoder(w).Encode(map[string]any{
+				"device_code":      fakeDeviceCode,
+				"user_code":        "TEST-CODE",
+				"verification_uri": "http://" + r.Host + "/device",
+				"expires_in":       600,
+				"interval":         1,
+			})
+			return
+		}
+		var body struct {
+			DeviceCode string `json:"device_code"`
+		}
+		json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body)
+		if body.DeviceCode != fakeDeviceCode {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"error":"invalid_grant"}`)
+			return
+		}
+		mu.Lock()
+		answer := script[min(polls, len(script)-1)]
+		polls++
+		mu.Unlock()
+		if answer == "" {
+			fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","label":"laptop"}`, goodToken)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprintf(w, `{"error":%q}`, answer)
+	}), nil
+}
+
 func parseSwitch(name, value string) (int, string, error) {
 	if value == "" {
 		return 0, "", nil
@@ -147,6 +205,7 @@ func main() {
 	kitsDir := flag.String("kits", "", "folder served under /kits/ (catalog.json and files/); replaces -catalog")
 	fail := flag.String("fail", "", "<code>:<n> answers the next n results requests with that code")
 	reject := flag.String("reject", "", "<code>:<reason> refuses every results request")
+	device := flag.String("device", "", "device login mode: ok, deny, expire or slow")
 	flag.Parse()
 	var catalog []byte
 	if *kitsDir == "" {
@@ -158,6 +217,10 @@ func main() {
 	}
 	handler, err := withSwitches(newKitsHandler(catalog, *kitsDir), *fail, *reject)
 	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if handler, err = withDevice(handler, *device); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

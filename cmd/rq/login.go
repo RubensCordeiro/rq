@@ -13,7 +13,10 @@ var loginCommand = command{
 	name:    "login",
 	summary: "store a token from the settings page (--token <t>, or --token - to read stdin)",
 	flags: func(fs *flag.FlagSet, a *Args) {
-		fs.StringVar(&a.Token, "token", "", "")
+		fs.Func("token", "", func(v string) error {
+			a.Token, a.TokenSet = v, true
+			return nil
+		})
 	},
 	run: runLogin,
 }
@@ -28,7 +31,13 @@ var logoutCommand = command{
 }
 
 func runLogin(ctx context.Context, env Env, args Args) (Report, error) {
-	token, err := readToken(env, args.Token)
+	var token string
+	var err error
+	if !args.TokenSet {
+		token, err = deviceLogin(ctx, env, env.api())
+	} else {
+		token, err = readToken(env, args.Token)
+	}
 	if err != nil {
 		return Report{}, err
 	}
