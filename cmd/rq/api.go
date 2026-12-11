@@ -56,7 +56,22 @@ type submitReply struct {
 	RetryAfter time.Duration
 }
 
+type deviceCode struct {
+	DeviceCode      string `json:"device_code"`
+	UserCode        string `json:"user_code"`
+	VerificationURI string `json:"verification_uri"`
+	ExpiresIn       int    `json:"expires_in"`
+	Interval        int    `json:"interval"`
+}
+
+type deviceAnswer struct {
+	Token string
+	Error string
+}
+
 type Server interface {
+	StartDevice(ctx context.Context, label string) (deviceCode, error)
+	PollDevice(ctx context.Context, code string) (deviceAnswer, error)
 	SubmitResult(ctx context.Context, token string, body []byte) (submitReply, error)
 	Me(ctx context.Context, token string) (identity, error)
 	FetchCatalog(ctx context.Context, rawURL string) (catalogReply, error)
@@ -83,12 +98,11 @@ type httpServer struct {
 
 func (s httpServer) Me(ctx context.Context, token string) (identity, error) {
 	shown := displayServer(s.base)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, shown+"/api/v1/me", nil)
+	req, err := s.newRequest(ctx, http.MethodGet, "/api/v1/me", nil)
 	if err != nil {
 		return identity{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Accept", "application/json")
 
 	resp, err := s.client.Do(req)
 	if err != nil {
@@ -101,7 +115,7 @@ func (s httpServer) Me(ctx context.Context, token string) (identity, error) {
 	case resp.StatusCode == http.StatusUnauthorized:
 		return identity{}, &ExitError{Code: exitPlayer, Msg: fmt.Sprintf("%s refused the token. Check it on the settings page.", shown), Err: errTokenRefused}
 	case resp.StatusCode >= 500:
-		return identity{}, &ExitError{Code: exitOffline, Msg: fmt.Sprintf("%s answered with an error (%d). Try again later.", shown, resp.StatusCode)}
+		return identity{}, serverTrouble(shown, resp.StatusCode)
 	default:
 		return identity{}, fmt.Errorf("%s answered %d to the token check", shown, resp.StatusCode)
 	}
@@ -118,6 +132,84 @@ func (s httpServer) Me(ctx context.Context, token string) (identity, error) {
 		return identity{}, fmt.Errorf("%s sent an answer rq cannot read: %w", shown, err)
 	}
 	return identity{Email: body.Player.Email, Label: body.Token.Label}, nil
+}
+
+func serverTrouble(shown string, status int) error {
+	if status < 500 {
+		return nil
+	}
+	return &ExitError{Code: exitOffline, Msg: fmt.Sprintf("%s answered with an error (%d). Try again later.", shown, status)}
+}
+
+func (s httpServer) newRequest(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, displayServer(s.base)+path, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	return req, nil
+}
+
+func (s httpServer) postJSON(ctx context.Context, path string, payload any) (int, []byte, error) {
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return 0, nil, err
+	}
+	req, err := s.newRequest(ctx, http.MethodPost, path, bytes.NewReader(data))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "rq/"+s.version)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return 0, nil, s.requestError(ctx, err, s.base)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return 0, nil, s.requestError(ctx, err, s.base)
+	}
+	return resp.StatusCode, body, nil
+}
+
+func (s httpServer) StartDevice(ctx context.Context, label string) (deviceCode, error) {
+	shown := displayServer(s.base)
+	status, body, err := s.postJSON(ctx, "/api/v1/device/code", map[string]string{"label": label})
+	if err != nil {
+		return deviceCode{}, err
+	}
+	if err := serverTrouble(shown, status); err != nil {
+		return deviceCode{}, err
+	}
+	var code deviceCode
+	if status != http.StatusOK || json.Unmarshal(body, &code) != nil || code.DeviceCode == "" || code.UserCode == "" {
+		return deviceCode{}, fmt.Errorf("%s answered %d to the login request", shown, status)
+	}
+	return code, nil
+}
+
+func (s httpServer) PollDevice(ctx context.Context, code string) (deviceAnswer, error) {
+	shown := displayServer(s.base)
+	status, body, err := s.postJSON(ctx, "/api/v1/device/token", map[string]string{"device_code": code})
+	if err != nil {
+		return deviceAnswer{}, err
+	}
+	if err := serverTrouble(shown, status); err != nil {
+		return deviceAnswer{}, err
+	}
+	var answer struct {
+		AccessToken string `json:"access_token"`
+		Error       string `json:"error"`
+	}
+	_ = json.Unmarshal(body, &answer)
+	switch {
+	case status == http.StatusOK && answer.AccessToken != "":
+		return deviceAnswer{Token: answer.AccessToken}, nil
+	case status == http.StatusBadRequest && answer.Error != "":
+		return deviceAnswer{Error: answer.Error}, nil
+	}
+	return deviceAnswer{}, fmt.Errorf("%s answered %d to the login check", shown, status)
 }
 
 func (s httpServer) FetchCatalog(ctx context.Context, rawURL string) (catalogReply, error) {

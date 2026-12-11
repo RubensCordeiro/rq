@@ -105,6 +105,7 @@ func (e Env) Progress() io.Writer {
 type Args struct {
 	Pos      []string
 	Token    string
+	TokenSet bool
 	All      bool
 	Lang     string
 	NoSubmit bool

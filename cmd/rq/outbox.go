@@ -324,3 +324,53 @@ func submitSource(env Env, arg string) (string, error) {
 	}
 	return filepath.Clean(arg), nil
 }
+
+const (
+	errPending  = "authorization_pending"
+	errSlowDown = "slow_down"
+	errExpired  = "expired_token"
+	errDenied   = "access_denied"
+)
+
+const (
+	slowDownStep        = 5 * time.Second
+	defaultPollInterval = 5 * time.Second
+)
+
+func deviceLogin(ctx context.Context, env Env, api Server) (string, error) {
+	label, err := os.Hostname()
+	if err != nil || label == "" {
+		label = "rq"
+	}
+	code, err := api.StartDevice(ctx, label)
+	if err != nil {
+		return "", err
+	}
+	_, _ = fmt.Fprintf(env.Progress(), "Open %s?code=%s and approve.\n", code.VerificationURI, code.UserCode)
+	wait := time.Duration(code.Interval) * time.Second
+	if wait <= 0 {
+		wait = defaultPollInterval
+	}
+	for {
+		if err := env.sleep(ctx, wait); err != nil {
+			return "", err
+		}
+		answer, err := api.PollDevice(ctx, code.DeviceCode)
+		if err != nil {
+			return "", err
+		}
+		switch answer.Error {
+		case "":
+			return answer.Token, nil
+		case errPending:
+		case errSlowDown:
+			wait += slowDownStep
+		case errExpired:
+			return "", playerError("The code expired. Run rq login again.")
+		case errDenied:
+			return "", playerError("The login was denied.")
+		default:
+			return "", playerError("%s", answer.Error)
+		}
+	}
+}
