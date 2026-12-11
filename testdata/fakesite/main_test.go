@@ -238,3 +238,34 @@ func TestAnUnknownDeviceModeIsRefused(t *testing.T) {
 		t.Fatal("want an error")
 	}
 }
+
+func TestProgressAnswersTheSampleDocumentForTheTestTokenAnd401ForOthers(t *testing.T) {
+	srv := httptest.NewServer(newKitsHandler([]byte(sampleCatalog), ""))
+	t.Cleanup(srv.Close)
+	for token, want := range map[string]int{"test-token": 200, "wrong": 401, "": 401} {
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/progress", nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			XP struct {
+				Total int `json:"total"`
+			} `json:"xp"`
+			Realms []struct {
+				ID string `json:"id"`
+			} `json:"realms"`
+		}
+		json.NewDecoder(resp.Body).Decode(&doc)
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("token %q: status %d", token, resp.StatusCode)
+		}
+		if want == 200 && (doc.XP.Total != 240 || len(doc.Realms) != 1 || doc.Realms[0].ID != "workshop") {
+			t.Fatalf("document %+v", doc)
+		}
+	}
+}

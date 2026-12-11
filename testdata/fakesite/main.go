@@ -16,6 +16,8 @@ import (
 
 const goodToken = "test-token"
 
+const sampleProgress = `{"player":{"email_address":"fixture@example.com"},"xp":{"total":240},"streak":{"enabled":true,"count":3,"longest":5,"rest_weeks":1,"week":{"start":"2026-12-07","active_days":1,"goal":2}},"realms":[{"id":"workshop","title":"Workshop","state":"In progress","quests_cleared":1,"quests_required":5,"xp_earned":120,"xp_available":900,"quests":[{"id":"workshop/shell-and-scripts","title":"Shell and Scripts","state":"In progress","next_stage":"S3"}]}]}`
+
 func newKitsHandler(catalog []byte, kitsDir string) http.Handler {
 	mux := http.NewServeMux()
 	if kitsDir != "" {
@@ -34,6 +36,15 @@ func newKitsHandler(catalog []byte, kitsDir string) http.Handler {
 			return
 		}
 		fmt.Fprint(w, `{"player":{"email_address":"fixture@example.com"},"token":{"label":"laptop"}}`)
+	})
+	mux.HandleFunc("GET /api/v1/progress", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Header.Get("Authorization") != "Bearer "+goodToken {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"error":"unauthorized"}`)
+			return
+		}
+		fmt.Fprint(w, sampleProgress)
 	})
 	var mu sync.Mutex
 	seen := map[[32]byte]bool{}
