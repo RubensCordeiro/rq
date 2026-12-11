@@ -56,6 +56,12 @@ var builtin = []BuiltinMessage{
 	{"rq.error.probe_failed", "rq could not collect {probe:id}"},
 	{"rq.probe.skipped", "{probe:id} did not run because an earlier step failed"},
 	{"rq.error.facts_changed", "facts.json changed after rq wrote it"},
+
+	{"rq.net.refused", "connection to {addr:id} refused"},
+	{"rq.net.reset", "{addr:id} reset the connection"},
+	{"rq.net.short_read", "read {got:int} bytes, expected {want:int}"},
+	{"rq.net.closed_early", "the connection closed after {got:int} bytes, expected {want:int}"},
+	{"rq.net.no_delimiter", "read {got:int} bytes and did not find the end marker"},
 }
 
 func Builtin() []BuiltinMessage {

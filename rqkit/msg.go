@@ -98,4 +98,10 @@ var (
 	MsgProbePlayerFailed = builtinMsg("rq.probe.player_failed")
 	MsgProbeSkipped      = builtinMsg("rq.probe.skipped")
 	MsgProbeFailed       = builtinMsg("rq.error.probe_failed")
+
+	MsgNetRefused     = builtinMsg("rq.net.refused")
+	MsgNetReset       = builtinMsg("rq.net.reset")
+	MsgNetShortRead   = builtinMsg("rq.net.short_read")
+	MsgNetClosedEarly = builtinMsg("rq.net.closed_early")
+	MsgNetNoDelimiter = builtinMsg("rq.net.no_delimiter")
 )
