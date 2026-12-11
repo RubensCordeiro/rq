@@ -2,8 +2,11 @@ package rqnet_test
 
 import (
 	"bufio"
+	"bytes"
 	"io"
 	"net"
+	"slices"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -104,7 +107,7 @@ func TestDialWithoutTheNetChannelInTheManifestEndsTheRunWithAnError(t *testing.T
 
 func TestDialWithAnotherNetworkEndsTheRunWithATesterPanic(t *testing.T) {
 	code, got := runCheck(t, "net", time.Second, func(t *rqkit.T) {
-		rqnet.Dial(t, "udp", "127.0.0.1:1", nil)
+		rqnet.Dial(t, "unix", "127.0.0.1:1", nil)
 	})
 	if code != 2 || got.Code != "rq.error.tester_panic" {
 		t.Fatalf("exit %d requirement %+v", code, got)
@@ -294,14 +297,21 @@ func TestWriteSlowlyStopsAtTheRequirementsDeadline(t *testing.T) {
 	}
 }
 
-func resetImmediately(c net.Conn) {
-	_ = c.(*net.TCPConn).SetLinger(0)
+func resetOnceReleased(release <-chan struct{}) func(c net.Conn) {
+	return func(c net.Conn) {
+		<-release
+		_ = c.(*net.TCPConn).SetLinger(0)
+		_ = c.Close()
+	}
 }
 
 func TestAPeerThatResetsFailsAReadWithReset(t *testing.T) {
-	addr := serve(t, resetImmediately)
+	release := make(chan struct{})
+	addr := serve(t, resetOnceReleased(release))
 	code, got := runCheck(t, "net", 2*time.Second, func(t *rqkit.T) {
-		rqnet.Dial(t, "tcp", addr, nil).ReadN(5, time.Second)
+		c := rqnet.Dial(t, "tcp", addr, nil)
+		close(release)
+		c.ReadN(5, time.Second)
 	})
 	if code != 1 || got.Code != "rq.net.reset" || got.Params["addr"] != addr {
 		t.Fatalf("exit %d requirement %+v", code, got)
@@ -312,17 +322,14 @@ func TestAPeerThatResetsFailsAReadWithReset(t *testing.T) {
 }
 
 func TestAPeerThatResetsFailsAWriteWithReset(t *testing.T) {
-	reset := make(chan struct{})
-	addr := serve(t, func(c net.Conn) {
-		resetImmediately(c)
-		_ = c.Close()
-		close(reset)
-	})
+	release := make(chan struct{})
+	addr := serve(t, resetOnceReleased(release))
 	code, got := runCheck(t, "net", 2*time.Second, func(t *rqkit.T) {
 		c := rqnet.Dial(t, "tcp", addr, nil)
-		<-reset
-		for range 10 {
+		close(release)
+		for {
 			c.Write([]byte("x"))
+			time.Sleep(5 * time.Millisecond)
 		}
 	})
 	if code != 1 || got.Code != "rq.net.reset" || got.Params["addr"] != addr {
@@ -372,6 +379,250 @@ func TestAWriteThatBlocksUntilTheDeadlineFailsWithTimeoutNotReset(t *testing.T) 
 		rqnet.Dial(t, "tcp", addr, nil).Write(make([]byte, 256<<20))
 	})
 	if code != 1 || got.Code != "rq.timeout" {
+		t.Fatalf("exit %d requirement %+v", code, got)
+	}
+}
+
+func udpEcho(t *testing.T) string {
+	t.Helper()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pc.Close() })
+	go func() {
+		buf := make([]byte, 1500)
+		for {
+			n, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			_, _ = pc.WriteTo(bytes.ToUpper(buf[:n]), from)
+		}
+	}()
+	return pc.LocalAddr().String()
+}
+
+func TestExchangeReturnsTheReplyOfAnEchoSocketAndTrue(t *testing.T) {
+	addr := udpEcho(t)
+	var got []byte
+	var ok bool
+	code, req := runCheck(t, "net", time.Second, func(t *rqkit.T) {
+		got, ok = rqnet.Exchange(t, addr, []byte("ping"), 500*time.Millisecond)
+	})
+	if code != 0 || req.Status != results.Pass || !ok || string(got) != "PING" {
+		t.Fatalf("exit %d requirement %+v got %q ok %v", code, req, got, ok)
+	}
+}
+
+func silentUDP(t *testing.T) string {
+	t.Helper()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pc.Close() })
+	return pc.LocalAddr().String()
+}
+
+func TestExchangeWithNoReplyReturnsFalseAndDoesNotFail(t *testing.T) {
+	addr := silentUDP(t)
+	var got []byte
+	ok := true
+	start := time.Now()
+	code, req := runCheck(t, "net", 2*time.Second, func(t *rqkit.T) {
+		got, ok = rqnet.Exchange(t, addr, []byte("ping"), 150*time.Millisecond)
+	})
+	if code != 0 || req.Status != results.Pass || ok || got == nil || len(got) != 0 {
+		t.Fatalf("exit %d requirement %+v got %v ok %v", code, req, got, ok)
+	}
+	if time.Since(start) < 150*time.Millisecond {
+		t.Fatalf("returned before the timeout")
+	}
+}
+
+func TestExchangeToAClosedLocalPortReturnsFalse(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := pc.LocalAddr().String()
+	_ = pc.Close()
+	var got []byte
+	ok := true
+	start := time.Now()
+	code, req := runCheck(t, "net", 2*time.Second, func(t *rqkit.T) {
+		got, ok = rqnet.Exchange(t, addr, []byte("ping"), time.Second)
+	})
+	if code != 0 || req.Status != results.Pass || ok || len(got) != 0 {
+		t.Fatalf("exit %d requirement %+v got %v ok %v", code, req, got, ok)
+	}
+	if time.Since(start) > 500*time.Millisecond {
+		t.Fatalf("waited for the timeout instead of returning at once")
+	}
+}
+
+func TestAnExchangeTimeoutLongerThanTheRequirementDeadlineFailsWithTimeout(t *testing.T) {
+	addr := silentUDP(t)
+	code, got := runCheck(t, "net", 300*time.Millisecond, func(t *rqkit.T) {
+		rqnet.Exchange(t, addr, []byte("ping"), 5*time.Second)
+	})
+	if code != 1 || got.Code != "rq.timeout" || got.Params["limit"] != float64(300) {
+		t.Fatalf("exit %d requirement %+v", code, got)
+	}
+}
+
+func TestExchangeWithoutTheNetChannelInTheManifestEndsTheRunWithAnError(t *testing.T) {
+	code, got := runCheck(t, "http", time.Second, func(t *rqkit.T) {
+		rqnet.Exchange(t, "127.0.0.1:1", nil, time.Second)
+	})
+	if code != 2 || got.Code != "rq.error.channel_undeclared" {
+		t.Fatalf("exit %d requirement %+v", code, got)
+	}
+}
+
+func listenTCP(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func closedPort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := l.Addr().(*net.TCPAddr).Port
+	_ = l.Close()
+	return p
+}
+
+func TestOpenPortsReturnsOnlyThePortsWithAListenerSorted(t *testing.T) {
+	a, b := listenTCP(t), listenTCP(t)
+	shut := closedPort(t)
+	want := []int{a, b}
+	sort.Ints(want)
+	var got []int
+	code, req := runCheck(t, "net", 5*time.Second, func(t *rqkit.T) {
+		got = rqnet.OpenPorts(t, "127.0.0.1", []int{want[1], shut, want[0]})
+	})
+	if code != 0 || req.Status != results.Pass || !slices.Equal(got, want) {
+		t.Fatalf("exit %d requirement %+v got %v want %v", code, req, got, want)
+	}
+}
+
+func scanBlackhole(t *testing.T, ports []int) ([]int, time.Duration) {
+	t.Helper()
+	var got []int
+	start := time.Now()
+	code, req := runCheck(t, "net", 10*time.Second, func(t *rqkit.T) {
+		got = rqnet.OpenPorts(t, "192.0.2.1", ports)
+	})
+	took := time.Since(start)
+	if req.Code == "rq.timeout" {
+		t.Fatalf("OpenPorts outlived the Requirement: %+v", req)
+	}
+	if took < 100*time.Millisecond {
+		t.Skip("this machine refuses a connect to a blackhole address at once")
+	}
+	if code != 0 || len(got) != 0 {
+		t.Fatalf("exit %d requirement %+v got %v", code, req, got)
+	}
+	return got, took
+}
+
+func TestOpenPortsWithAPortThatDropsPacketsDoesNotTakeLongerThanTheLimit(t *testing.T) {
+	_, took := scanBlackhole(t, []int{80, 81})
+	if took > 900*time.Millisecond {
+		t.Fatalf("took %v", took)
+	}
+}
+
+func TestOpenPortsTriesAtMost64PortsAtOnce(t *testing.T) {
+	ports := make([]int, 128)
+	for i := range ports {
+		ports[i] = 1000 + i
+	}
+	_, took := scanBlackhole(t, ports)
+	if took < 900*time.Millisecond || took > 1700*time.Millisecond {
+		t.Fatalf("128 dropping ports took %v, want about 1s", took)
+	}
+}
+
+func TestOpenPortsListsAPortPassedTwiceOnce(t *testing.T) {
+	p := listenTCP(t)
+	var got []int
+	code, req := runCheck(t, "net", 5*time.Second, func(t *rqkit.T) {
+		got = rqnet.OpenPorts(t, "127.0.0.1", []int{p, p})
+	})
+	if code != 0 || !slices.Equal(got, []int{p}) {
+		t.Fatalf("exit %d requirement %+v got %v", code, req, got)
+	}
+}
+
+func TestOpenPortsWithMoreThan4096PortsEndsTheRunWithATesterPanic(t *testing.T) {
+	ports := make([]int, 5000)
+	for i := range ports {
+		ports[i] = i + 1
+	}
+	code, got := runCheck(t, "net", time.Second, func(t *rqkit.T) {
+		rqnet.OpenPorts(t, "127.0.0.1", ports)
+	})
+	if code != 2 || got.Status != results.Error || got.Code != "rq.error.tester_panic" {
+		t.Fatalf("exit %d requirement %+v", code, got)
+	}
+}
+
+func TestOpenPortsWithoutTheNetChannelInTheManifestEndsTheRunWithAnError(t *testing.T) {
+	code, got := runCheck(t, "http", time.Second, func(t *rqkit.T) {
+		rqnet.OpenPorts(t, "127.0.0.1", []int{1})
+	})
+	if code != 2 || got.Code != "rq.error.channel_undeclared" {
+		t.Fatalf("exit %d requirement %+v", code, got)
+	}
+}
+
+func TestAUDPDialAndWriteAndReadNReadOneDatagram(t *testing.T) {
+	addr := udpEcho(t)
+	var got []byte
+	code, req := runCheck(t, "net", time.Second, func(t *rqkit.T) {
+		c := rqnet.Dial(t, "udp", addr, nil)
+		c.Write([]byte("ping"))
+		got = c.ReadN(4, 500*time.Millisecond)
+	})
+	if code != 0 || req.Status != results.Pass || string(got) != "PING" {
+		t.Fatalf("exit %d requirement %+v got %q", code, req, got)
+	}
+}
+
+func TestAUDPConnReadAllReturnsTheDatagramsThatArrivedAsOneStream(t *testing.T) {
+	addr := udpEcho(t)
+	var got []byte
+	var closed bool
+	code, req := runCheck(t, "net", time.Second, func(t *rqkit.T) {
+		c := rqnet.Dial(t, "udp", addr, nil)
+		c.Write([]byte("ab"))
+		c.Write([]byte("cd"))
+		got, closed = c.ReadAll(200 * time.Millisecond)
+	})
+	if code != 0 || req.Status != results.Pass || string(got) != "ABCD" || closed {
+		t.Fatalf("exit %d requirement %+v got %q closed %v", code, req, got, closed)
+	}
+}
+
+func TestReadUntilOnAUDPConnEndsTheRunWithATesterPanic(t *testing.T) {
+	addr := udpEcho(t)
+	code, got := runCheck(t, "net", time.Second, func(t *rqkit.T) {
+		c := rqnet.Dial(t, "udp", addr, nil)
+		c.Write([]byte("ping\n"))
+		c.ReadUntil([]byte("\n"), 500*time.Millisecond)
+	})
+	if code != 2 || got.Code != "rq.error.tester_panic" {
 		t.Fatalf("exit %d requirement %+v", code, got)
 	}
 }
