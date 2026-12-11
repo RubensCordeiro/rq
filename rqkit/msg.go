@@ -105,6 +105,11 @@ var (
 	MsgNetClosedEarly = builtinMsg("rq.net.closed_early")
 	MsgNetNoDelimiter = builtinMsg("rq.net.no_delimiter")
 
+	MsgNetTLSUntrusted = builtinMsg("rq.net.tls_untrusted")
+	MsgNetTLSName      = builtinMsg("rq.net.tls_name")
+	MsgNetTLSExpired   = builtinMsg("rq.net.tls_expired")
+	MsgNetTLSVersion   = builtinMsg("rq.net.tls_version")
+
 	MsgExecStartFailed  = builtinMsg("rq.exec.start_failed")
 	MsgExecNotListening = builtinMsg("rq.exec.not_listening")
 )
