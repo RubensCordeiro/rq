@@ -56,6 +56,11 @@ type submitReply struct {
 	RetryAfter time.Duration
 }
 
+type progressReply struct {
+	Code int
+	Body json.RawMessage
+}
+
 type deviceCode struct {
 	DeviceCode      string `json:"device_code"`
 	UserCode        string `json:"user_code"`
@@ -75,6 +80,7 @@ type Server interface {
 	SubmitResult(ctx context.Context, token string, body []byte) (submitReply, error)
 	Me(ctx context.Context, token string) (identity, error)
 	FetchCatalog(ctx context.Context, rawURL string) (catalogReply, error)
+	Progress(ctx context.Context, token string) (progressReply, error)
 }
 
 func (e Env) api() Server {
@@ -134,10 +140,33 @@ func (s httpServer) Me(ctx context.Context, token string) (identity, error) {
 	return identity{Email: body.Player.Email, Label: body.Token.Label}, nil
 }
 
+func (s httpServer) Progress(ctx context.Context, token string) (progressReply, error) {
+	req, err := s.newRequest(ctx, http.MethodGet, "/api/v1/progress", nil)
+	if err != nil {
+		return progressReply{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("User-Agent", "rq/"+s.version)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return progressReply{}, s.requestError(ctx, err, s.base)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return progressReply{}, s.requestError(ctx, err, s.base)
+	}
+	return progressReply{Code: resp.StatusCode, Body: body}, nil
+}
+
 func serverTrouble(shown string, status int) error {
 	if status < 500 {
 		return nil
 	}
+	return serverErrorExit(shown, status)
+}
+
+func serverErrorExit(shown string, status int) error {
 	return &ExitError{Code: exitOffline, Msg: fmt.Sprintf("%s answered with an error (%d). Try again later.", shown, status)}
 }
 

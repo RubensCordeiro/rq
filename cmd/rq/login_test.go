@@ -310,6 +310,10 @@ func (f *fakeAPI) SubmitResult(context.Context, string, []byte) (submitReply, er
 	return submitReply{}, nil
 }
 
+func (f *fakeAPI) Progress(context.Context, string) (progressReply, error) {
+	return progressReply{}, nil
+}
+
 func (f *fakeAPI) StartDevice(context.Context, string) (deviceCode, error) {
 	return deviceCode{}, nil
 }
