@@ -1,6 +1,7 @@
 package rqkit
 
 import (
+	"io/fs"
 	"os"
 	"strings"
 
@@ -17,6 +18,7 @@ type Stage = core.Stage
 
 type Tester struct {
 	Manifest   []byte
+	Files      fs.FS
 	Messages   []Message
 	Integrity  []Requirement
 	Stages     []Stage
@@ -45,6 +47,7 @@ func config(tt Tester, env map[string]string, args []string) core.Config {
 	}
 	return core.Config{
 		Manifest:   tt.Manifest,
+		Files:      tt.Files,
 		Integrity:  tt.Integrity,
 		Stages:     tt.Stages,
 		AntiCheat:  tt.AntiCheat,

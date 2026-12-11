@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"math/rand/v2"
 	"os"
 	"runtime/debug"
@@ -65,6 +66,7 @@ type Builtins struct {
 
 type Config struct {
 	Manifest   []byte
+	Files      fs.FS
 	Integrity  []Requirement
 	Stages     []Stage
 	AntiCheat  []Stage
@@ -111,6 +113,7 @@ type T struct {
 	ctx      context.Context
 	manifest Manifest
 	builtins Builtins
+	files    fs.FS
 	env      map[string]string
 	limit    time.Duration
 	speed    float64
@@ -178,6 +181,8 @@ func Enter(t *T, channel string, target Target) (leave func()) {
 }
 
 func Env(t *T, key string) string { return t.env[key] }
+
+func Files(t *T) fs.FS { return t.files }
 
 type scope struct {
 	mu     sync.Mutex
@@ -473,7 +478,7 @@ func worse(a, b results.Status) results.Status {
 func runRequirement(cfg Config, env runEnv, m Manifest, sc *scope, r Requirement, limit time.Duration) results.PartRequirement {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	t := &T{id: r.ID, ctx: ctx, manifest: m, builtins: cfg.Builtins, env: cfg.Env, limit: limit, speed: env.speed, scope: sc}
+	t := &T{id: r.ID, ctx: ctx, manifest: m, builtins: cfg.Builtins, files: cfg.Files, env: cfg.Env, limit: limit, speed: env.speed, scope: sc}
 	begin := time.Now()
 	grace := cfg.Grace
 	if grace == 0 {

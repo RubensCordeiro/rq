@@ -148,6 +148,10 @@ func TestEveryBuiltinRqCodeRendersWithSampleParameters(t *testing.T) {
 		{"rq.net.short_read", map[string]any{"got": 4, "want": 10}, "read 4 bytes, expected 10"},
 		{"rq.net.closed_early", map[string]any{"got": 4, "want": 10}, "the connection closed after 4 bytes, expected 10"},
 		{"rq.net.no_delimiter", map[string]any{"got": 7}, "read 7 bytes and did not find the end marker"},
+		{"rq.net.tls_untrusted", map[string]any{}, "the server's certificate is not signed by an authority in the trust file"},
+		{"rq.net.tls_name", map[string]any{"want": "app.test"}, "the server's certificate is not valid for app.test"},
+		{"rq.net.tls_expired", map[string]any{}, "the server's certificate has expired or is not valid yet"},
+		{"rq.net.tls_version", map[string]any{"got": "1.2", "want": "1.3 or newer"}, "the server's TLS version is 1.2, expected 1.3 or newer"},
 
 		{"rq.exec.start_failed", map[string]any{"machine": "box", "exit_code": 7}, "the program on box stopped with exit code 7 before its port opened"},
 		{"rq.exec.not_listening", map[string]any{"port": "8080", "limit": 5000}, "nothing listened on port 8080 within 5,000 ms"},
@@ -231,6 +235,11 @@ func TestBuiltinCodesKeepTheirParameterNamesAndKinds(t *testing.T) {
 		"rq.net.short_read":   {"got": "int", "want": "int"},
 		"rq.net.closed_early": {"got": "int", "want": "int"},
 		"rq.net.no_delimiter": {"got": "int"},
+
+		"rq.net.tls_untrusted": {},
+		"rq.net.tls_name":      {"want": "id"},
+		"rq.net.tls_expired":   {},
+		"rq.net.tls_version":   {"got": "id", "want": "id"},
 
 		"rq.exec.start_failed":  {"machine": "id", "exit_code": "int"},
 		"rq.exec.not_listening": {"port": "id", "limit": "ms"},

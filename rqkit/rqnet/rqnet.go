@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -36,21 +37,22 @@ type TLS struct {
 }
 
 type Conn struct {
-	t    *rqkit.T
-	addr string
-	c    net.Conn
-	r    *bufio.Reader
-	udp  bool
+	t       *rqkit.T
+	addr    string
+	c       net.Conn
+	r       *bufio.Reader
+	udp     bool
+	tlsConn *tls.Conn
 }
 
-func Dial(t *rqkit.T, network, addr string, tls *TLS) *Conn {
+func Dial(t *rqkit.T, network, addr string, cfg *TLS) *Conn {
 	leave := core.Enter(t, channel, core.Player)
 	defer leave()
 	if network != "tcp" && network != "udp" {
 		misuse(t, "Dial supports only the networks %q and %q, got %q", "tcp", "udp", network)
 	}
-	if tls != nil {
-		misuse(t, "Dial does not support TLS yet")
+	if cfg != nil && network != "tcp" {
+		misuse(t, "TLS works only over %q, got %q", "tcp", network)
 	}
 	if network == "udp" {
 		return dialUDP(t, addr)
@@ -65,7 +67,11 @@ func Dial(t *rqkit.T, network, addr string, tls *TLS) *Conn {
 		t.Fail(rqkit.MsgNetRefused, rqkit.P{"addr": addr})
 	}
 	context.AfterFunc(t.Context(), func() { _ = c.Close() })
-	return &Conn{t: t, addr: addr, c: c, r: bufio.NewReader(c)}
+	conn := &Conn{t: t, addr: addr, c: c, r: bufio.NewReader(c)}
+	if cfg != nil {
+		conn.handshake(cfg)
+	}
+	return conn
 }
 
 func failDial(t *rqkit.T, err error) {
@@ -150,8 +156,8 @@ func (c *Conn) ReadAll(timeout time.Duration) (b []byte, closed bool) {
 }
 
 func (c *Conn) CloseWrite() {
-	if tc, ok := c.c.(*net.TCPConn); ok {
-		_ = tc.CloseWrite()
+	if cw, ok := c.c.(interface{ CloseWrite() error }); ok {
+		_ = cw.CloseWrite()
 	}
 }
 

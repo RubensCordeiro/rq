@@ -116,6 +116,10 @@ func TestBuiltinMessagesExistAndRender(t *testing.T) {
 		{rqkit.MsgNetShortRead, "rq.net.short_read", map[string]any{"got": 4, "want": 10}},
 		{rqkit.MsgNetClosedEarly, "rq.net.closed_early", map[string]any{"got": 4, "want": 10}},
 		{rqkit.MsgNetNoDelimiter, "rq.net.no_delimiter", map[string]any{"got": 7}},
+		{rqkit.MsgNetTLSUntrusted, "rq.net.tls_untrusted", map[string]any{}},
+		{rqkit.MsgNetTLSName, "rq.net.tls_name", map[string]any{"want": "app.test"}},
+		{rqkit.MsgNetTLSExpired, "rq.net.tls_expired", map[string]any{}},
+		{rqkit.MsgNetTLSVersion, "rq.net.tls_version", map[string]any{"got": "1.2", "want": "1.3 or newer"}},
 
 		{rqkit.MsgExecStartFailed, "rq.exec.start_failed", map[string]any{"machine": "box", "exit_code": 1}},
 		{rqkit.MsgExecNotListening, "rq.exec.not_listening", map[string]any{"port": "8080", "limit": 5000}},

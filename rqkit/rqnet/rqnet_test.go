@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"io"
+	"io/fs"
+	"maps"
 	"net"
 	"slices"
 	"sort"
@@ -18,7 +20,18 @@ import (
 
 func runCheck(t *testing.T, channels string, timeout time.Duration, check func(t *rqkit.T)) (int, results.PartRequirement) {
 	t.Helper()
+	return runCheckEnv(t, nil, channels, timeout, check)
+}
+
+func runCheckEnv(t *testing.T, extra map[string]string, channels string, timeout time.Duration, check func(t *rqkit.T)) (int, results.PartRequirement) {
+	t.Helper()
+	return runCheckFiles(t, nil, extra, channels, timeout, check)
+}
+
+func runCheckFiles(t *testing.T, files fs.FS, extra map[string]string, channels string, timeout time.Duration, check func(t *rqkit.T)) (int, results.PartRequirement) {
+	t.Helper()
 	tt := rqkit.Tester{
+		Files:    files,
 		Manifest: []byte("id: demo\nchallenge_version: 1.0.0\nkind: challenge\nchannels: [" + channels + "]\nstages:\n  - id: S1\n"),
 		Stages: []rqkit.Stage{{ID: "S1", Title: "One", Requirements: []rqkit.Requirement{
 			{ID: "S1.R1", Title: "x", Timeout: timeout, Check: check},
@@ -26,6 +39,7 @@ func runCheck(t *testing.T, channels string, timeout time.Duration, check func(t
 	}
 	dir := t.TempDir()
 	env := map[string]string{"RQ_STAGES": "S1", "RQ_SEED": "a", "RQ_NONCE": "n", "RQ_OUT": dir}
+	maps.Copy(env, extra)
 	code := rqkit.Run(tt, env, nil)
 	p, err := results.ReadPart(dir)
 	if err != nil {
