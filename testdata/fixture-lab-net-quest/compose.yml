@@ -1,0 +1,100 @@
+x-machine: &machine
+  pull_policy: never
+  restart: "no"
+  init: true
+  stop_grace_period: 3s
+  pids_limit: 256
+  cap_add: [NET_ADMIN]
+  cap_drop: [NET_RAW, MKNOD, SETFCAP]
+  logging: {driver: json-file, options: {max-size: 5m, max-file: "2"}}
+  healthcheck: &healthcheck
+    test: ["CMD", "test", "-f", "/run/rq/ready"]
+    interval: 2s
+    timeout: 2s
+    retries: 15
+
+services:
+  box:
+    <<: *machine
+    image: rq-box:local
+    container_name: quest-box
+    hostname: box
+    working_dir: /work
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    pids_limit: 512
+    environment:
+      RQ_TESTER_SUDO: ${RQ_TESTER_SUDO_BOX:-player}
+    extra_hosts: ["server:10.77.1.11"]
+    volumes:
+      - ./challenge/starter:/work
+      - ./sandbox/seed:/seed:ro
+      - ${RQ_KEYS_DIR:-./sandbox/no-key}/tester.pub:/opt/rq/authorized_keys:ro
+    networks:
+      lab: {ipv4_address: 10.77.0.10}
+      egress: {}
+
+  router:
+    <<: *machine
+    image: rq-router:local
+    container_name: quest-router
+    hostname: router
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
+    sysctls: {net.ipv4.ip_forward: 1}
+    environment:
+      RQ_TESTER_SUDO: ${RQ_TESTER_SUDO_ROUTER:-player}
+    volumes:
+      - ./sandbox/seed:/seed:ro
+      - ${RQ_KEYS_DIR:-./sandbox/no-key}/tester.pub:/opt/rq/authorized_keys:ro
+    networks:
+      lab: {ipv4_address: 10.77.0.12}
+      lab2: {ipv4_address: 10.77.1.12}
+
+  server:
+    <<: *machine
+    image: rq-fixture-lab-net-server:local
+    container_name: quest-server
+    hostname: server
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "test -f /run/rq/ready && ss -H -ltn 'sport = :9000' | grep -q . && ss -H -lun 'sport = :9001' | grep -q ."]
+    environment:
+      RQ_TESTER_SUDO: ${RQ_TESTER_SUDO_SERVER:-player}
+    extra_hosts: ["box:10.77.0.10"]
+    volumes:
+      - ./sandbox/seed:/seed:ro
+      - ${RQ_KEYS_DIR:-./sandbox/no-key}/tester.pub:/opt/rq/authorized_keys:ro
+    networks:
+      lab2: {ipv4_address: 10.77.1.11}
+
+  test:
+    image: rq-fixture-lab-net-tester:local
+    pull_policy: never
+    profiles: [test]
+    user: "${RQ_UID:-65532}:${RQ_GID:-65532}"
+    read_only: true
+    tmpfs: [/tmp:size=64m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    pids_limit: 256
+    volumes:
+      - ${RQ_KEYS_DIR:-./sandbox/no-key}:/run/rq/keys:ro
+    networks:
+      lab: {ipv4_address: 10.77.0.250}
+      lab2: {ipv4_address: 10.77.1.250}
+
+networks:
+  lab:
+    internal: true
+    ipam: {config: [{subnet: 10.77.0.0/24}]}
+  lab2:
+    internal: true
+    ipam: {config: [{subnet: 10.77.1.0/24}]}
+  egress: {}
