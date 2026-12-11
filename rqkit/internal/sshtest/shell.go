@@ -22,10 +22,25 @@ done
 exec "$@"
 `
 
+const ssShim = `#!/bin/sh
+case "$*" in
+*-u*) proto=UDP; filter="" ;;
+*) proto=TCP; filter="-sTCP:LISTEN" ;;
+esac
+lsof -nP -i$proto $filter -Fn 2>/dev/null | sed -n 's/^n//p' | sort -u | while read -r addr; do
+	echo "LISTEN 0 0 ${addr%%->*} *:*"
+done
+`
+
 // HOME is dir, so that the login shell does not read the developer's own profile.
 func Shell(dir string) (Handler, error) {
 	if err := os.WriteFile(filepath.Join(dir, "sudo"), []byte(sudoShim), 0o700); err != nil {
 		return nil, err
+	}
+	if _, err := exec.LookPath("ss"); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "ss"), []byte(ssShim), 0o700); err != nil {
+			return nil, err
+		}
 	}
 	env := append(os.Environ(), "HOME="+dir, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return func(cmd string, stdin io.Reader, stdout, stderr io.Writer, stop <-chan struct{}) int {

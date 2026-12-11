@@ -148,6 +148,9 @@ func TestEveryBuiltinRqCodeRendersWithSampleParameters(t *testing.T) {
 		{"rq.net.short_read", map[string]any{"got": 4, "want": 10}, "read 4 bytes, expected 10"},
 		{"rq.net.closed_early", map[string]any{"got": 4, "want": 10}, "the connection closed after 4 bytes, expected 10"},
 		{"rq.net.no_delimiter", map[string]any{"got": 7}, "read 7 bytes and did not find the end marker"},
+
+		{"rq.exec.start_failed", map[string]any{"machine": "box", "exit_code": 7}, "the program on box stopped with exit code 7 before its port opened"},
+		{"rq.exec.not_listening", map[string]any{"port": "8080", "limit": 5000}, "nothing listened on port 8080 within 5,000 ms"},
 	}
 	for _, c := range cases {
 		got, err := results.Render(results.Catalog{}, c.code, c.params, "en")
@@ -228,6 +231,9 @@ func TestBuiltinCodesKeepTheirParameterNamesAndKinds(t *testing.T) {
 		"rq.net.short_read":   {"got": "int", "want": "int"},
 		"rq.net.closed_early": {"got": "int", "want": "int"},
 		"rq.net.no_delimiter": {"got": "int"},
+
+		"rq.exec.start_failed":  {"machine": "id", "exit_code": "int"},
+		"rq.exec.not_listening": {"port": "id", "limit": "ms"},
 	}
 	built := results.Builtin()
 	if len(built) != len(golden) {

@@ -116,6 +116,9 @@ func TestBuiltinMessagesExistAndRender(t *testing.T) {
 		{rqkit.MsgNetShortRead, "rq.net.short_read", map[string]any{"got": 4, "want": 10}},
 		{rqkit.MsgNetClosedEarly, "rq.net.closed_early", map[string]any{"got": 4, "want": 10}},
 		{rqkit.MsgNetNoDelimiter, "rq.net.no_delimiter", map[string]any{"got": 7}},
+
+		{rqkit.MsgExecStartFailed, "rq.exec.start_failed", map[string]any{"machine": "box", "exit_code": 1}},
+		{rqkit.MsgExecNotListening, "rq.exec.not_listening", map[string]any{"port": "8080", "limit": 5000}},
 	}
 	for _, c := range cases {
 		if c.m.Code() != c.code {

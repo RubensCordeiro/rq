@@ -11,7 +11,7 @@ import (
 )
 
 func TestTheExportedNamesHaveNoWriteFunctionAndNoWayAroundAs(t *testing.T) {
-	want := []string{"Cmd", "Machine", "Machine.ReadFile", "Machine.Run", "On", "Result"}
+	want := []string{"Cmd", "Machine", "Machine.ReadFile", "Machine.Run", "Machine.Start", "On", "Proc", "Proc.Output", "Proc.Stop", "Ready", "Result"}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
