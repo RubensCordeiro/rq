@@ -8,6 +8,9 @@ LAB_TESTER := $(LAB)/challenge/tester
 LAB_IMAGE := rq-fixture-lab-tester:local
 LAB_BUILD := .build/fixture-lab-tester
 LAB_NET := testdata/fixture-lab-net-quest
+LAB_NET_TESTER := $(LAB_NET)/challenge/tester
+LAB_NET_IMAGE := rq-fixture-lab-net-tester:local
+LAB_NET_BUILD := .build/fixture-lab-net-tester
 
 .PHONY: install-golangci-lint
 install-golangci-lint:
@@ -23,6 +26,8 @@ check:
 	done
 	@echo "== $(LAB_TESTER)"
 	@go vet ./$(LAB_TESTER) && scripts/lint-go.sh $(LAB_TESTER) && go test -race ./$(LAB_TESTER)
+	@echo "== $(LAB_NET_TESTER)"
+	@go vet ./$(LAB_NET_TESTER) && scripts/lint-go.sh $(LAB_NET_TESTER) && go test -race ./$(LAB_NET_TESTER)
 	@echo "check: ok"
 
 .PHONY: fixture-lab-catalog
@@ -30,6 +35,11 @@ fixture-lab-catalog:
 	cp $(LAB)/challenge/challenge.yml $(LAB_TESTER)/challenge.yml
 	cp $(LAB)/sandbox/seed/app.log $(LAB_TESTER)/app.log
 	go run ./$(LAB_TESTER) catalog > $(LAB_TESTER)/messages.en.json
+
+.PHONY: fixture-lab-net-catalog
+fixture-lab-net-catalog:
+	cp $(LAB_NET)/challenge/challenge.yml $(LAB_NET_TESTER)/challenge.yml
+	go run ./$(LAB_NET_TESTER) catalog > $(LAB_NET_TESTER)/messages.en.json
 
 .PHONY: fixture-catalog
 fixture-catalog:
@@ -51,6 +61,14 @@ fixture-lab-tester-image:
 	@cp $(LAB_TESTER)/Dockerfile $(LAB_BUILD)/Dockerfile
 	@docker build -q -t $(LAB_IMAGE) $(LAB_BUILD) >/dev/null
 	@echo "built $(LAB_IMAGE)"
+
+.PHONY: fixture-lab-net-tester-image
+fixture-lab-net-tester-image:
+	@mkdir -p $(LAB_NET_BUILD)
+	@CGO_ENABLED=0 GOOS=linux GOARCH=$$(go env GOARCH) go build -trimpath -o $(LAB_NET_BUILD)/tester ./$(LAB_NET_TESTER)
+	@cp $(LAB_NET_TESTER)/Dockerfile $(LAB_NET_BUILD)/Dockerfile
+	@docker build -q -t $(LAB_NET_IMAGE) $(LAB_NET_BUILD) >/dev/null
+	@echo "built $(LAB_NET_IMAGE)"
 
 .PHONY: box-image
 box-image:
@@ -74,7 +92,7 @@ fixture-lab-net-images: box-image
 	@echo "built rq-fixture-lab-net-server:local"
 
 .PHONY: check-docker
-check-docker: fixture-image fixture-lab-images router-image fixture-lab-net-images fixture-lab-tester-image
+check-docker: fixture-image fixture-lab-images router-image fixture-lab-net-images fixture-lab-tester-image fixture-lab-net-tester-image
 	@go test -tags e2e -count=1 -timeout 20m ./e2e/... ./internal/stack/...
 	@echo "check-docker: ok"
 
