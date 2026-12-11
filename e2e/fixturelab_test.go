@@ -69,23 +69,33 @@ func TestFixtureLabComposeConfigListsTheMachinesAndTheTestServiceAtTheQuestAddre
 	}
 }
 
-func startFixtureLab(t *testing.T) (project string) {
+func startFixtureLab(t *testing.T, fixture string, env ...string) (project string) {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS(fixtureLabDir)); err != nil {
+	if err := os.CopyFS(dir, os.DirFS(fixture)); err != nil {
 		t.Fatal(err)
 	}
 	project = randomName(t)
 	t.Cleanup(func() {
-		if out, code := docker(t, dir, nil, "compose", "-p", project, "down", "-v", "--remove-orphans"); code != 0 {
+		if out, code := docker(t, dir, env, "compose", "-p", project, "down", "-v", "--remove-orphans"); code != 0 {
 			t.Errorf("compose down: %s", out)
 		}
 	})
-	if out, code := docker(t, dir, nil, "compose", "-p", project, "up", "-d", "--wait"); code != 0 {
-		logs, _ := docker(t, dir, nil, "compose", "-p", project, "logs")
+	if out, code := docker(t, dir, env, "compose", "-p", project, "up", "-d", "--wait"); code != 0 {
+		logs, _ := docker(t, dir, env, "compose", "-p", project, "logs")
 		t.Fatalf("the lab did not turn healthy: %s\n%s", out, logs)
 	}
 	return project
+}
+
+func requireHealthy(t *testing.T, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		out, _ := docker(t, ".", nil, "inspect", "-f", "{{.State.Health.Status}}", name)
+		if got := strings.TrimSpace(out); got != "healthy" {
+			t.Errorf("%s is %q", name, got)
+		}
+	}
 }
 
 func inQuestBox(t *testing.T, user, script string) (string, int) {
@@ -95,14 +105,9 @@ func inQuestBox(t *testing.T, user, script string) (string, int) {
 }
 
 func TestFixtureLabMachinesTurnHealthyAndDatasrvResolvesFromTheBox(t *testing.T) {
-	startFixtureLab(t)
+	startFixtureLab(t, fixtureLabDir)
 
-	for _, name := range []string{"quest-box", "quest-datasrv"} {
-		out, _ := docker(t, ".", nil, "inspect", "-f", "{{.State.Health.Status}}", name)
-		if got := strings.TrimSpace(out); got != "healthy" {
-			t.Errorf("%s is %q", name, got)
-		}
-	}
+	requireHealthy(t, "quest-box", "quest-datasrv")
 	out, code := inQuestBox(t, "player", "getent hosts datasrv")
 	if fields := strings.Fields(out); code != 0 || len(fields) == 0 || fields[0] != "10.77.0.11" {
 		t.Errorf("getent hosts datasrv: exit %d, %q", code, out)
@@ -110,7 +115,7 @@ func TestFixtureLabMachinesTurnHealthyAndDatasrvResolvesFromTheBox(t *testing.T)
 }
 
 func TestFixtureLabPeerServesTheSeedLogOverHTTPOnPort8080(t *testing.T) {
-	startFixtureLab(t)
+	startFixtureLab(t, fixtureLabDir)
 
 	seed, err := os.ReadFile(filepath.Join(fixtureLabDir, "sandbox", "seed", "app.log"))
 	if err != nil {
@@ -124,7 +129,7 @@ func TestFixtureLabPeerServesTheSeedLogOverHTTPOnPort8080(t *testing.T) {
 }
 
 func TestFixtureLabWorkIsTheStarterWritableByPlayerAndSeedIsReadOnly(t *testing.T) {
-	startFixtureLab(t)
+	startFixtureLab(t, fixtureLabDir)
 
 	starter, err := os.ReadFile(filepath.Join(fixtureLabDir, "challenge", "starters", "python-fastapi", "logsum"))
 	if err != nil {
@@ -149,7 +154,7 @@ func TestFixtureLabWorkIsTheStarterWritableByPlayerAndSeedIsReadOnly(t *testing.
 }
 
 func TestFixtureLabBoxCannotResolveAPublicNameWithEgressDisconnected(t *testing.T) {
-	project := startFixtureLab(t)
+	project := startFixtureLab(t, fixtureLabDir)
 
 	if out, code := inQuestBox(t, "player", "getent hosts example.com"); code != 0 {
 		t.Fatalf("with egress the box cannot resolve example.com: exit %d, %q", code, out)

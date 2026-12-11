@@ -7,6 +7,7 @@ LAB := testdata/fixture-lab-quest
 LAB_TESTER := $(LAB)/challenge/tester
 LAB_IMAGE := rq-fixture-lab-tester:local
 LAB_BUILD := .build/fixture-lab-tester
+LAB_NET := testdata/fixture-lab-net-quest
 
 .PHONY: install-golangci-lint
 install-golangci-lint:
@@ -66,8 +67,14 @@ fixture-lab-images: box-image
 	@docker build -q --platform linux/$$(go env GOARCH) -t rq-fixture-lab-datasrv:local testdata/fixture-lab-quest/lab/peers/datasrv >/dev/null
 	@echo "built rq-fixture-lab-datasrv:local"
 
+.PHONY: fixture-lab-net-images
+fixture-lab-net-images: box-image
+	@docker image inspect rq-router:local >/dev/null 2>&1 || $(MAKE) --no-print-directory router-image
+	@docker build -q --platform linux/$$(go env GOARCH) -t rq-fixture-lab-net-server:local $(LAB_NET)/lab/peers/server >/dev/null
+	@echo "built rq-fixture-lab-net-server:local"
+
 .PHONY: check-docker
-check-docker: fixture-image fixture-lab-images router-image fixture-lab-tester-image
+check-docker: fixture-image fixture-lab-images router-image fixture-lab-net-images fixture-lab-tester-image
 	@go test -tags e2e -count=1 -timeout 20m ./e2e/... ./internal/stack/...
 	@echo "check-docker: ok"
 

@@ -1,0 +1,13 @@
+id: fixture/lab-net
+title: Fixture Lab Net
+required: false
+fixture: true
+sandbox:
+  kind: lab
+lab:
+  subnet: 10.77.0.0/24
+  networks: {lab2: 10.77.1.0/24}
+  machines:
+    box: {ip: 10.77.0.10, mem: 512m, caps: [NET_ADMIN]}
+    router: {ip: 10.77.0.12, also: {lab2: 10.77.1.12}, mem: 128m, caps: [NET_ADMIN], testable: true, image: rq-router}
+    server: {also: {lab2: 10.77.1.11}, mem: 128m, caps: [NET_ADMIN], testable: true}
