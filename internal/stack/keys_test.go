@@ -169,7 +169,7 @@ func TestKeysNeverAppearInAVerboseLogOrTheEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.KnownHosts(ctx, labMachines); err != nil {
+	if err := s.KnownHosts(ctx); err != nil {
 		t.Fatal(err)
 	}
 	p := project(t)

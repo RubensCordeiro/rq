@@ -197,7 +197,7 @@ func labUp(ctx context.Context, env Env, q questStack) (Report, error) {
 			}
 		}
 		lines = append(lines, line)
-		machines = append(machines, map[string]any{"name": m.Name, "address": first, "addresses": addresses, "status": "up"})
+		machines = append(machines, map[string]any{"name": m.Name, "address": first, "addresses": addresses, "status": "up", "door": stack.HasDoor(m)})
 	}
 	nets := []map[string]string{}
 	for _, n := range networks {

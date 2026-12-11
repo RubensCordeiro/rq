@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"golang.org/x/crypto/ssh"
 
 	"github.com/RubensCordeiro/rq/internal/fsx"
-	"github.com/RubensCordeiro/rq/internal/practice"
 )
 
 const (
@@ -18,7 +20,11 @@ const (
 	containerPrefix = "quest-"
 )
 
-func (s Stack) KnownHosts(ctx context.Context, machines []practice.Machine) error {
+func (s Stack) KnownHosts(ctx context.Context) error {
+	machines, _, err := s.doors()
+	if err != nil {
+		return err
+	}
 	if err := s.ownKeysDir(); err != nil {
 		return err
 	}
@@ -28,7 +34,17 @@ func (s Stack) KnownHosts(ctx context.Context, machines []practice.Machine) erro
 		if err != nil {
 			return fmt.Errorf("cannot read the host key of %s: %w", m.Name, err)
 		}
-		fmt.Fprintf(&file, "[%s]:%d,[%s]:%d %s", m.Name, doorPort, m.IP, doorPort, ssh.MarshalAuthorizedKey(key))
+		hosts := []string{m.Name}
+		if m.IP != "" {
+			hosts = append(hosts, m.IP)
+		}
+		for _, network := range slices.Sorted(maps.Keys(m.Also)) {
+			hosts = append(hosts, m.Also[network])
+		}
+		for i, h := range hosts {
+			hosts[i] = fmt.Sprintf("[%s]:%d", h, doorPort)
+		}
+		fmt.Fprintf(&file, "%s %s", strings.Join(hosts, ","), ssh.MarshalAuthorizedKey(key))
 	}
 	return fsx.WriteAtomic(filepath.Join(s.keysDir(), "known_hosts"), file.Bytes(), 0o644)
 }

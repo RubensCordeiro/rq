@@ -149,6 +149,7 @@ const PrimaryNetwork = "lab"
 type Machine struct {
 	Name, IP, Mem string
 	Also          map[string]string
+	Testable      bool
 }
 
 type Address struct{ Network, IP string }
@@ -170,9 +171,10 @@ type lab struct {
 	Subnet   string            `yaml:"subnet"`
 	Networks map[string]string `yaml:"networks"`
 	Machines map[string]struct {
-		IP   string            `yaml:"ip"`
-		Mem  string            `yaml:"mem"`
-		Also map[string]string `yaml:"also"`
+		IP       string            `yaml:"ip"`
+		Mem      string            `yaml:"mem"`
+		Also     map[string]string `yaml:"also"`
+		Testable bool              `yaml:"testable"`
 	} `yaml:"machines"`
 }
 
@@ -204,7 +206,7 @@ func (q Quest) Machines() ([]Machine, error) {
 	var machines []Machine
 	for _, name := range slices.Sorted(maps.Keys(l.Machines)) {
 		m := l.Machines[name]
-		machines = append(machines, Machine{Name: name, IP: m.IP, Mem: m.Mem, Also: m.Also})
+		machines = append(machines, Machine{Name: name, IP: m.IP, Mem: m.Mem, Also: m.Also, Testable: m.Testable})
 	}
 	return machines, nil
 }
