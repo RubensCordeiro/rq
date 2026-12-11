@@ -56,13 +56,18 @@ box-image:
 	@. lab/box/versions.env && docker build -q --platform linux/$$(go env GOARCH) --build-arg SNAPSHOT=$$SNAPSHOT -t rq-box:local lab/box >/dev/null
 	@echo "built rq-box:local"
 
+.PHONY: router-image
+router-image: box-image
+	@docker build -q --platform linux/$$(go env GOARCH) -t rq-router:local lab/router >/dev/null
+	@echo "built rq-router:local"
+
 .PHONY: fixture-lab-images
 fixture-lab-images: box-image
 	@docker build -q --platform linux/$$(go env GOARCH) -t rq-fixture-lab-datasrv:local testdata/fixture-lab-quest/lab/peers/datasrv >/dev/null
 	@echo "built rq-fixture-lab-datasrv:local"
 
 .PHONY: check-docker
-check-docker: fixture-image fixture-lab-images fixture-lab-tester-image
+check-docker: fixture-image fixture-lab-images router-image fixture-lab-tester-image
 	@go test -tags e2e -count=1 -timeout 20m ./e2e/... ./internal/stack/...
 	@echo "check-docker: ok"
 
