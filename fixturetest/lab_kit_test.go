@@ -9,15 +9,17 @@ import (
 )
 
 // The rules of tools/build-kit, which lives in the content repo and cannot be imported here.
-func kitFiles(t *testing.T, lang string) []string {
+func kitFiles(t *testing.T, lang string) []string { return kitFilesOf(t, labDir, lang) }
+
+func kitFilesOf(t *testing.T, dir, lang string) []string {
 	t.Helper()
 	starter := "challenge/starters/" + lang + "/"
 	var files []string
-	err := filepath.WalkDir(labDir, func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		rel, err := filepath.Rel(labDir, path)
+		rel, err := filepath.Rel(dir, path)
 		if err != nil {
 			return err
 		}
