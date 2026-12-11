@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -72,11 +74,7 @@ func (c Container) ready() bool { return c.State == "running" && c.Health == "he
 func (s Stack) explainUpFailure(ctx context.Context, p Project, upErr error) error {
 	var ce *CommandError
 	if errors.As(upErr, &ce) && strings.Contains(ce.Tail, "Pool overlaps") {
-		subnet, err := s.quest.LabSubnet()
-		if err != nil {
-			return upErr
-		}
-		return fmt.Errorf("the lab subnet %s is taken: another network may be using it, such as another Docker network or a VPN", subnet)
+		return s.explainClash(ctx, p, ce.Tail, upErr)
 	}
 	containers, err := s.engine.Ps(ctx, p)
 	if err != nil {
@@ -93,6 +91,61 @@ func (s Stack) explainUpFailure(ctx context.Context, p Project, upErr error) err
 		return fmt.Errorf("%w\n\n%s did not turn healthy. %s", upErr, c.Service, logReport(p, c.Service, logs))
 	}
 	return upErr
+}
+
+func (s Stack) explainClash(ctx context.Context, p Project, tail string, upErr error) error {
+	subnets, err := s.quest.LabNetworks()
+	if err != nil || len(subnets) == 0 {
+		return upErr
+	}
+	if existing, err := s.engine.Networks(ctx); err == nil {
+		if clashes, err := Clashes(subnets, existing, p.Name); err == nil && len(clashes) > 0 {
+			c := firstNamed(clashes, func(c Clash) string { return p.Name + "_" + c.Lab.Name }, tail)
+			return fmt.Errorf("the lab subnet %s is taken by the Docker network %s, which uses %s. A VPN may use it too", c.Lab.Subnet, c.Other.Name, c.Subnet)
+		}
+	}
+	taken := firstNamed(subnets, func(n practice.LabNetwork) string { return p.Name + "_" + n.Name }, tail)
+	return fmt.Errorf("the lab subnet %s is taken: another network may be using it, such as another Docker network or a VPN", taken.Subnet)
+}
+
+func firstNamed[T any](items []T, network func(T) string, tail string) T {
+	for _, item := range items {
+		if errorNamesNetwork(tail, network(item)) {
+			return item
+		}
+	}
+	return items[0]
+}
+
+func errorNamesNetwork(tail, network string) bool {
+	return regexp.MustCompile(`(^|[^\w-])` + regexp.QuoteMeta(network) + `($|[^\w-])`).MatchString(tail)
+}
+
+type Clash struct {
+	Lab    practice.LabNetwork
+	Other  NetworkInfo
+	Subnet string
+}
+
+func Clashes(lab []practice.LabNetwork, existing []NetworkInfo, project string) ([]Clash, error) {
+	var out []Clash
+	for _, l := range lab {
+		mine, err := netip.ParsePrefix(l.Subnet)
+		if err != nil {
+			return nil, fmt.Errorf("the subnet %q of the lab network %s is not a subnet", l.Subnet, l.Name)
+		}
+		for _, n := range existing {
+			if n.Project == project {
+				continue
+			}
+			for _, sub := range n.Subnets {
+				if other, err := netip.ParsePrefix(sub); err == nil && other.Overlaps(mine) {
+					out = append(out, Clash{Lab: l, Other: n, Subnet: sub})
+				}
+			}
+		}
+	}
+	return out, nil
 }
 
 func logReport(p Project, service, logs string) string {

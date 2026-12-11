@@ -112,7 +112,17 @@ func TestDoctorRemovesTheProbeContainerAlsoWhenTheProbeFails(t *testing.T) {
 
 func labDoctor(t *testing.T) (*harness, string, *stacktest.Fake) {
 	t.Helper()
-	h, repo, eng := labQuest(t)
+	return labDoctorWith(t, labQuestYML)
+}
+
+func labNetDoctor(t *testing.T) (*harness, string, *stacktest.Fake) {
+	t.Helper()
+	return labDoctorWith(t, labNetQuestYML)
+}
+
+func labDoctorWith(t *testing.T, questYML string) (*harness, string, *stacktest.Fake) {
+	t.Helper()
+	h, repo, eng := labQuestWith(t, questYML)
 	h.env.API = func(*url.URL) Server { return &doctorAPI{reply: goodCatalog()} }
 	return h, repo, eng
 }
