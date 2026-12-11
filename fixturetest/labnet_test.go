@@ -47,3 +47,29 @@ func TestFixtureLabNetEverySpecSectionStartsWithItsAsk(t *testing.T) {
 func TestFixtureLabNetEveryBriefHasTheFiveHeadingsWithTheStageQuestionsUnderTheirPart(t *testing.T) {
 	briefsHoldTheStageQuestionsUnderTheirPart(t, labNetDir)
 }
+
+func TestFixtureLabNetKitListsNoSolutionTesterSourceOrExpectedFile(t *testing.T) {
+	want := []string{
+		"challenge/SPEC.md",
+		"challenge/briefs/S1.md",
+		"challenge/briefs/S2.md",
+		"challenge/briefs/S3.md",
+		"challenge/challenge.yml",
+		"challenge/starter/relay.py",
+		"challenge/tester/messages.en.json",
+		"compose.yml",
+		"lab/peers/server/Dockerfile",
+		"lab/peers/server/echo.py",
+		"quest.yml",
+		"sandbox/no-key/tester.pub",
+		"sandbox/seed/setup.sh",
+		"versions.yml",
+	}
+	if got := kitFilesOf(t, labNetDir, "python-fastapi"); !slices.Equal(got, want) {
+		t.Errorf("the kit:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestFixtureLabNetEverySolutionIsExecutableAndHasNoCommentButTheShebang(t *testing.T) {
+	solutionsAreExecutableWithoutComments(t, labNetDir, 8)
+}

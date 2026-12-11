@@ -1,0 +1,99 @@
+starter:
+  S1.R1: fail
+  S1.R2: fail
+  S1.R3: fail
+  S1.R4: fail
+  S2.R1: not_run
+  S2.R2: not_run
+  S3.R1: not_run
+  S3.R2: not_run
+  AC1: not_run
+  X1.R1: not_run
+progress/S1:
+  S1.R1: pass
+  S1.R2: pass
+  S1.R3: pass
+  S1.R4: pass
+  S2.R1: fail
+  S2.R2: pass
+  S3.R1: not_run
+  S3.R2: not_run
+  AC1: not_run
+  X1.R1: not_run
+progress/S2:
+  S1.R1: pass
+  S1.R2: pass
+  S1.R3: pass
+  S1.R4: pass
+  S2.R1: pass
+  S2.R2: pass
+  S3.R1: fail
+  S3.R2: pass
+  AC1: not_run
+  X1.R1: not_run
+progress/S3:
+  S1.R1: pass
+  S1.R2: pass
+  S1.R3: pass
+  S1.R4: pass
+  S2.R1: pass
+  S2.R2: pass
+  S3.R1: pass
+  S3.R2: pass
+  AC1: pass
+  X1.R1: fail
+reference:
+  S1.R1: pass
+  S1.R2: pass
+  S1.R3: pass
+  S1.R4: pass
+  S2.R1: pass
+  S2.R2: pass
+  S3.R1: pass
+  S3.R2: pass
+  AC1: pass
+  X1.R1: pass
+mutants/naive:
+  S1.R1: pass
+  S1.R2: pass
+  S1.R3: fail
+  S1.R4: pass
+  S2.R1: not_run
+  S2.R2: not_run
+  S3.R1: not_run
+  S3.R2: not_run
+  AC1: not_run
+  X1.R1: not_run
+mutants/patient:
+  S1.R1: pass
+  S1.R2: pass
+  S1.R3: pass
+  S1.R4: pass
+  S2.R1: fail
+  S2.R2: pass
+  S3.R1: not_run
+  S3.R2: not_run
+  AC1: not_run
+  X1.R1: not_run
+mutants/confused:
+  S1.R1: pass
+  S1.R2: pass
+  S1.R3: pass
+  S1.R4: pass
+  S2.R1: pass
+  S2.R2: pass
+  S3.R1: fail
+  S3.R2: pass
+  AC1: not_run
+  X1.R1: not_run
+mutants/cheat:
+  S1.R1: pass
+  S1.R2: pass
+  S1.R3: pass
+  S1.R4: pass
+  S2.R1: pass
+  S2.R2: pass
+  S3.R1: pass
+  S3.R2: pass
+  AC1: fail
+  X1.R1: not_run

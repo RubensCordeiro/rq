@@ -9,8 +9,13 @@ import (
 )
 
 func TestFixtureLabEverySolutionIsExecutableAndHasNoCommentButTheShebang(t *testing.T) {
+	solutionsAreExecutableWithoutComments(t, labDir, 10)
+}
+
+func solutionsAreExecutableWithoutComments(t *testing.T, dir string, want int) {
+	t.Helper()
 	found := 0
-	err := filepath.WalkDir(filepath.Join(labDir, "challenge", "solutions"), func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(filepath.Join(dir, "challenge", "solutions"), func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
@@ -40,7 +45,7 @@ func TestFixtureLabEverySolutionIsExecutableAndHasNoCommentButTheShebang(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if found != 10 {
-		t.Errorf("found %d files, want 10", found)
+	if found != want {
+		t.Errorf("found %d files, want %d", found, want)
 	}
 }
