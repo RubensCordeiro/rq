@@ -47,6 +47,14 @@ jobs:
       - name: Run the Docker end-to-end tests
         shell: bash
         run: make check-docker 2>&1 | tee "$RUNNER_TEMP/e2e.log"
+      - name: Check the iptables backend
+        if: startsWith(matrix.os, 'ubuntu-24.04')
+        shell: bash
+        env:
+          RQ_E2E_IPTABLES: "1"
+        run: |
+          make check-iptables 2>&1 | tee -a "$RUNNER_TEMP/e2e.log" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"
       - name: Fail when a container is left
         if: always()
         shell: bash
