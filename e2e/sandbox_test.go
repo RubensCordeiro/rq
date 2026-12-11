@@ -46,7 +46,12 @@ type practiceRepo struct{ dir, rqPath string }
 
 func (r practiceRepo) rq(t *testing.T, args ...string) (string, int) {
 	t.Helper()
-	cmd := exec.Command(r.rqPath, append([]string{"--quest", "fixture/lab"}, args...)...)
+	return r.runRQ(t, append([]string{"--quest", "fixture/lab"}, args...)...)
+}
+
+func (r practiceRepo) runRQ(t *testing.T, args ...string) (string, int) {
+	t.Helper()
+	cmd := exec.Command(r.rqPath, args...)
 	cmd.Dir = r.dir
 	out, err := cmd.CombinedOutput()
 	if ee, ok := err.(*exec.ExitError); ok {

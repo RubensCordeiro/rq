@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/netip"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/RubensCordeiro/rq/internal/practice"
 	"github.com/RubensCordeiro/rq/internal/stack"
 )
 
@@ -63,30 +63,38 @@ func questChecks(ctx context.Context, env Env, engineUp bool) []check {
 }
 
 func labSubnetCheck(ctx context.Context, env Env, q questStack) check {
-	subnet, err := q.quest.LabSubnet()
+	subnets, err := q.quest.LabNetworks()
 	if err != nil {
 		return newCheck(checkLabSubnet, statusWarn, "Not checked: %v", err)
-	}
-	lab, err := netip.ParsePrefix(subnet)
-	if err != nil {
-		return newCheck(checkLabSubnet, statusWarn, "Not checked: lab.subnet %q of the Quest is not a subnet", subnet)
 	}
 	networks, err := env.engine().Networks(ctx)
 	if err != nil {
 		return newCheck(checkLabSubnet, statusWarn, "Not checked: %s", errorText(err))
 	}
-	for _, n := range networks {
-		if n.Project == q.project.Name {
-			continue
-		}
-		for _, s := range n.Subnets {
-			if other, err := netip.ParsePrefix(s); err == nil && other.Overlaps(lab) {
-				return newCheck(checkLabSubnet, statusFail,
-					"The Docker network %s uses %s, which overlaps the lab subnet %s. A VPN may use this subnet too.", n.Name, s, subnet)
-			}
-		}
+	clashes, err := stack.Clashes(subnets, networks, q.project.Name)
+	if err != nil {
+		return newCheck(checkLabSubnet, statusWarn, "Not checked: %v", err)
 	}
-	return newCheck(checkLabSubnet, statusOK, "%s is free", subnet)
+	if len(clashes) > 0 {
+		var lines []string
+		for _, c := range clashes {
+			what := "the lab subnet " + c.Lab.Subnet
+			if c.Lab.Name != practice.PrimaryNetwork {
+				what = fmt.Sprintf("the subnet %s of the lab network %s", c.Lab.Subnet, c.Lab.Name)
+			}
+			lines = append(lines, fmt.Sprintf("The Docker network %s uses %s, which overlaps %s.", c.Other.Name, c.Subnet, what))
+		}
+		return newCheck(checkLabSubnet, statusFail, "%s A VPN may use this subnet too.", strings.Join(lines, " "))
+	}
+	var free []string
+	for _, n := range subnets {
+		free = append(free, n.Subnet)
+	}
+	verb := "is"
+	if len(free) > 1 {
+		verb = "are"
+	}
+	return newCheck(checkLabSubnet, statusOK, "%s %s free", strings.Join(free, ", "), verb)
 }
 
 func bindMountCheck(ctx context.Context, env Env, image string) check {

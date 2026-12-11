@@ -34,12 +34,17 @@ lab:
 
 func labQuest(t *testing.T) (*harness, string, *stacktest.Fake) {
 	t.Helper()
+	return labQuestWith(t, labQuestYML)
+}
+
+func labQuestWith(t *testing.T, questYML string) (*harness, string, *stacktest.Fake) {
+	t.Helper()
 	h := newHarness(t)
 	repo := makeRepo(t)
 	dir := filepath.Join(repo, "quests", "fixture-lab")
 	for path, body := range map[string]string{
 		"compose.yml":             "services: {}\nnetworks:\n  egress: {}\n",
-		"quest.yml":               labQuestYML,
+		"quest.yml":               questYML,
 		"challenge/challenge.yml": "id: fixture/lab\nexec_as:\n  box: [player, root]\n",
 	} {
 		full := filepath.Join(dir, path)
@@ -194,8 +199,8 @@ func TestLabUpAndStartJSONListTheProjectTheMachinesAndKnownHosts(t *testing.T) {
 
 			out := h.json()
 			machines := []any{
-				map[string]any{"name": "box", "address": "10.77.0.10", "status": "up"},
-				map[string]any{"name": "datasrv", "address": "10.77.0.11", "status": "up"},
+				map[string]any{"name": "box", "address": "10.77.0.10", "addresses": map[string]any{"lab": "10.77.0.10"}, "status": "up"},
+				map[string]any{"name": "datasrv", "address": "10.77.0.11", "addresses": map[string]any{"lab": "10.77.0.11"}, "status": "up"},
 			}
 			if out["project"] != labProject || !reflect.DeepEqual(out["machines"], machines) {
 				t.Errorf("json %v", out)

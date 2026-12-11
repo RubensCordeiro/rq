@@ -181,13 +181,29 @@ func labUp(ctx context.Context, env Env, q questStack) (Report, error) {
 	if err := s.UpLab(ctx, q.profiles(), wait); err != nil {
 		return Report{}, err
 	}
+	networks, err := q.quest.LabNetworks()
+	if err != nil {
+		return Report{}, err
+	}
 	var lines []string
 	machines := []map[string]any{}
 	for _, m := range q.machines {
-		lines = append(lines, fmt.Sprintf("%s up %s", m.Name, m.IP))
-		machines = append(machines, map[string]any{"name": m.Name, "address": m.IP, "status": "up"})
+		line, addresses, first := m.Name+" up", map[string]string{}, ""
+		for _, a := range m.Addresses() {
+			line += " " + a.IP
+			addresses[a.Network] = a.IP
+			if first == "" {
+				first = a.IP
+			}
+		}
+		lines = append(lines, line)
+		machines = append(machines, map[string]any{"name": m.Name, "address": first, "addresses": addresses, "status": "up"})
 	}
-	fields := map[string]any{"project": q.project.Name, "machines": machines, "known_hosts": s.KnownHostsFile()}
+	nets := []map[string]string{}
+	for _, n := range networks {
+		nets = append(nets, map[string]string{"name": n.Name, "subnet": n.Subnet})
+	}
+	fields := map[string]any{"project": q.project.Name, "networks": nets, "machines": machines, "known_hosts": s.KnownHostsFile()}
 	return Report{Text: strings.Join(lines, "\n"), Fields: fields}, nil
 }
 

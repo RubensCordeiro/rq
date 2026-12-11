@@ -144,13 +144,35 @@ func (q Quest) Services() ([]string, error) {
 	return qy.Services, nil
 }
 
-type Machine struct{ Name, IP, Mem string }
+const PrimaryNetwork = "lab"
+
+type Machine struct {
+	Name, IP, Mem string
+	Also          map[string]string
+}
+
+type Address struct{ Network, IP string }
+
+func (m Machine) Addresses() []Address {
+	var out []Address
+	if m.IP != "" {
+		out = append(out, Address{PrimaryNetwork, m.IP})
+	}
+	for _, name := range slices.Sorted(maps.Keys(m.Also)) {
+		out = append(out, Address{name, m.Also[name]})
+	}
+	return out
+}
+
+type LabNetwork struct{ Name, Subnet string }
 
 type lab struct {
-	Subnet   string `yaml:"subnet"`
+	Subnet   string            `yaml:"subnet"`
+	Networks map[string]string `yaml:"networks"`
 	Machines map[string]struct {
-		IP  string `yaml:"ip"`
-		Mem string `yaml:"mem"`
+		IP   string            `yaml:"ip"`
+		Mem  string            `yaml:"mem"`
+		Also map[string]string `yaml:"also"`
 	} `yaml:"machines"`
 }
 
@@ -181,14 +203,22 @@ func (q Quest) Machines() ([]Machine, error) {
 	}
 	var machines []Machine
 	for _, name := range slices.Sorted(maps.Keys(l.Machines)) {
-		machines = append(machines, Machine{Name: name, IP: l.Machines[name].IP, Mem: l.Machines[name].Mem})
+		m := l.Machines[name]
+		machines = append(machines, Machine{Name: name, IP: m.IP, Mem: m.Mem, Also: m.Also})
 	}
 	return machines, nil
 }
 
-func (q Quest) LabSubnet() (string, error) {
+func (q Quest) LabNetworks() ([]LabNetwork, error) {
 	l, err := q.lab()
-	return l.Subnet, err
+	if err != nil || l.Subnet == "" {
+		return nil, err
+	}
+	out := []LabNetwork{{PrimaryNetwork, l.Subnet}}
+	for _, name := range slices.Sorted(maps.Keys(l.Networks)) {
+		out = append(out, LabNetwork{name, l.Networks[name]})
+	}
+	return out, nil
 }
 
 type Requires struct {
