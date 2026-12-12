@@ -123,6 +123,11 @@ func TestBuiltinMessagesExistAndRender(t *testing.T) {
 
 		{rqkit.MsgExecStartFailed, "rq.exec.start_failed", map[string]any{"machine": "box", "exit_code": 1}},
 		{rqkit.MsgExecNotListening, "rq.exec.not_listening", map[string]any{"port": "8080", "limit": 5000}},
+
+		{rqkit.MsgFakeUnreachable, "rq.error.fake_unreachable", map[string]any{"fake": "mailer"}},
+		{rqkit.MsgFakeTooOld, "rq.error.fake_too_old", map[string]any{"fake": "mailer", "version": "1.0.0", "min_version": "1.2.0"}},
+		{rqkit.MsgFakeScriptInvalid, "rq.error.fake_script_invalid", map[string]any{"fake": "mailer"}},
+		{rqkit.MsgFakeLogDropped, "rq.error.fake_log_dropped", map[string]any{"fake": "mailer", "dropped": 3}},
 	}
 	for _, c := range cases {
 		if c.m.Code() != c.code {

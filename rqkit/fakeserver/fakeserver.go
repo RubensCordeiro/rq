@@ -23,7 +23,7 @@ type Kind struct {
 	CurrentScript func() []byte
 	Reset         func()
 	Control       func(action string, args map[string]any) (any, error)
-	Counter       func() map[string]int64
+	Counter       func() any
 }
 
 type ScriptError struct {
@@ -216,7 +216,7 @@ func (s *Server) adminHandler() http.Handler {
 		s.log.handle(w, r)
 	})
 	guarded.HandleFunc("GET /_rq/counters", func(w http.ResponseWriter, r *http.Request) {
-		counters := map[string]int64{}
+		var counters any = map[string]any{}
 		if s.kind.Counter != nil {
 			if got := s.kind.Counter(); got != nil {
 				counters = got

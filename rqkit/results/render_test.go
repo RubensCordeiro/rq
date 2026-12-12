@@ -143,6 +143,11 @@ func TestEveryBuiltinRqCodeRendersWithSampleParameters(t *testing.T) {
 		{"rq.probe.skipped", map[string]any{"probe": "scan"}, "scan did not run because an earlier step failed"},
 		{"rq.error.facts_changed", nil, "facts.json changed after rq wrote it"},
 
+		{"rq.error.fake_unreachable", map[string]any{"fake": "mailer"}, "the Fake mailer did not answer on its admin side"},
+		{"rq.error.fake_too_old", map[string]any{"fake": "mailer", "version": "1.0.0", "min_version": "1.2.0"}, "the Fake mailer is version 1.0.0, this Challenge needs 1.2.0 or newer"},
+		{"rq.error.fake_script_invalid", map[string]any{"fake": "mailer"}, "the Fake mailer did not accept the script"},
+		{"rq.error.fake_log_dropped", map[string]any{"fake": "mailer", "dropped": 3}, "the Fake mailer lost 3 log entries"},
+
 		{"rq.net.refused", map[string]any{"addr": "127.0.0.1:8080"}, "connection to 127.0.0.1:8080 refused"},
 		{"rq.net.reset", map[string]any{"addr": "127.0.0.1:8080"}, "127.0.0.1:8080 reset the connection"},
 		{"rq.net.short_read", map[string]any{"got": 4, "want": 10}, "read 4 bytes, expected 10"},
@@ -243,6 +248,11 @@ func TestBuiltinCodesKeepTheirParameterNamesAndKinds(t *testing.T) {
 
 		"rq.exec.start_failed":  {"machine": "id", "exit_code": "int"},
 		"rq.exec.not_listening": {"port": "id", "limit": "ms"},
+
+		"rq.error.fake_unreachable":    {"fake": "id"},
+		"rq.error.fake_too_old":        {"fake": "id", "version": "id", "min_version": "id"},
+		"rq.error.fake_script_invalid": {"fake": "id"},
+		"rq.error.fake_log_dropped":    {"fake": "id", "dropped": "int"},
 	}
 	built := results.Builtin()
 	if len(built) != len(golden) {

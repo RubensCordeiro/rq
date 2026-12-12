@@ -70,6 +70,11 @@ var builtin = []BuiltinMessage{
 
 	{"rq.exec.start_failed", "the program on {machine:id} stopped with exit code {exit_code:int} before its port opened"},
 	{"rq.exec.not_listening", "nothing listened on port {port:id} within {limit:ms}"},
+
+	{"rq.error.fake_unreachable", "the Fake {fake:id} did not answer on its admin side"},
+	{"rq.error.fake_too_old", "the Fake {fake:id} is version {version:id}, this Challenge needs {min_version:id} or newer"},
+	{"rq.error.fake_script_invalid", "the Fake {fake:id} did not accept the script"},
+	{"rq.error.fake_log_dropped", "the Fake {fake:id} lost {dropped:int} log entries"},
 }
 
 func Builtin() []BuiltinMessage {
