@@ -50,7 +50,7 @@ type Server struct {
 	started time.Time
 
 	resetMu sync.Mutex
-	epoch   int64
+	log     *requestLog
 
 	adminSrv  *http.Server
 	adminLn   net.Listener
@@ -71,6 +71,7 @@ func Start(k Kind, c Config) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{kind: k, config: c, started: time.Now()}
+	s.log = newRequestLog(c.Name, s.started)
 
 	adminLn, err := net.Listen("tcp", net.JoinHostPort(ip.String(), strconv.Itoa(c.AdminPort)))
 	if err != nil {
@@ -96,7 +97,7 @@ func Start(k Kind, c Config) (*Server, error) {
 		stdout = io.Discard
 	}
 	lines := &lineWriter{out: stdout}
-	s.publicSrv = &http.Server{Handler: lines.wrap(public), ReadHeaderTimeout: 10 * time.Second}
+	s.publicSrv = &http.Server{Handler: s.log.wrap(lines.wrap(public)), ReadHeaderTimeout: 10 * time.Second}
 
 	go func() { _ = s.adminSrv.Serve(adminLn) }()
 	go func() { _ = s.publicSrv.Serve(publicLn) }()
@@ -211,6 +212,9 @@ func (s *Server) adminHandler() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "scenarios": scenarios})
 	})
+	guarded.HandleFunc("GET /_rq/requests", func(w http.ResponseWriter, r *http.Request) {
+		s.log.handle(w, r)
+	})
 	guarded.HandleFunc("GET /_rq/counters", func(w http.ResponseWriter, r *http.Request) {
 		counters := map[string]int64{}
 		if s.kind.Counter != nil {
@@ -293,6 +297,5 @@ func (s *Server) reset() int64 {
 	if s.kind.Reset != nil {
 		s.kind.Reset()
 	}
-	s.epoch++
-	return s.epoch
+	return s.log.reset()
 }
