@@ -112,4 +112,9 @@ var (
 
 	MsgExecStartFailed  = builtinMsg("rq.exec.start_failed")
 	MsgExecNotListening = builtinMsg("rq.exec.not_listening")
+
+	MsgFakeUnreachable   = builtinMsg("rq.error.fake_unreachable")
+	MsgFakeTooOld        = builtinMsg("rq.error.fake_too_old")
+	MsgFakeScriptInvalid = builtinMsg("rq.error.fake_script_invalid")
+	MsgFakeLogDropped    = builtinMsg("rq.error.fake_log_dropped")
 )

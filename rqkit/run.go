@@ -61,6 +61,7 @@ func config(tt Tester, env map[string]string, args []string) core.Config {
 			TesterPanic:       MsgTesterPanic,
 			ChannelUndeclared: MsgChannelUndeclared,
 			NotRunBudget:      MsgNotRunBudget,
+			NotRunEarlier:     MsgNotRunEarlierStage,
 			NotRunMachine:     MsgNotRunMachine,
 			NotRunIntegrity:   MsgNotRunIntegrity,
 			MachineTooSlow:    MsgMachineTooSlow,

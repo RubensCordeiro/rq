@@ -59,6 +59,7 @@ type Builtins struct {
 	TesterPanic       Message
 	ChannelUndeclared Message
 	NotRunBudget      Message
+	NotRunEarlier     Message
 	NotRunMachine     Message
 	NotRunIntegrity   Message
 	MachineTooSlow    Message
@@ -189,6 +190,7 @@ type scope struct {
 	values map[string]io.Closer
 	order  []io.Closer
 	facts  atomic.Pointer[factsMeta]
+	fakes  []results.Fake
 }
 
 func (s *scope) close() {
@@ -368,6 +370,9 @@ func runStages(cfg Config, env runEnv, m Manifest) int {
 		if _, ok := byID[id]; !ok {
 			return finish(results.Error, nil)
 		}
+	}
+	if fault := runStartup(cfg, m, sc); fault != nil {
+		return finish(results.Error, startupStages(cfg, byID[ids[0]], ids[1:], byID, fault))
 	}
 
 	status := results.Pass

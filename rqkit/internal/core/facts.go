@@ -27,6 +27,7 @@ func SetFactsMeta(t *T, sha256 string, images map[string]string) {
 }
 
 func (s *scope) fillMeta(m *results.PartMeta) {
+	m.Fakes = append(m.Fakes, s.fakes...)
 	f := s.facts.Load()
 	if f == nil {
 		return

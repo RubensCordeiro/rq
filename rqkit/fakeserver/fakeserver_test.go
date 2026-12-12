@@ -54,7 +54,7 @@ func (s *stub) kind() fakeserver.Kind {
 		Control: func(action string, args map[string]any) (any, error) {
 			return nil, fmt.Errorf("unknown action %q", action)
 		},
-		Counter: func() map[string]int64 {
+		Counter: func() any {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			return map[string]int64{"resets": int64(s.resets)}
