@@ -45,11 +45,6 @@ func runQualityCheck(ctx context.Context, env Env, args Args) (Report, error) {
 	if !q.hasApp {
 		return Report{}, playerError("quests/%s has no challenge folder, so there is nothing to check", q.quest.Folder)
 	}
-	codeDir := filepath.Join(q.quest.Dir, "challenge", "starter")
-	file, err := readQualityFile(filepath.Join(codeDir, "quality.yml"))
-	if err != nil {
-		return Report{}, err
-	}
 	hashes, err := q.quest.Hashes()
 	if err != nil {
 		return Report{}, err
@@ -61,23 +56,13 @@ func runQualityCheck(ctx context.Context, env Env, args Args) (Report, error) {
 		return Report{}, fault(fmt.Errorf("cannot remove the old %s: %w", reportPath, err))
 	}
 
-	outcomes := make([]checkOutcome, len(file.Checks))
-	for i, c := range file.Checks {
-		outcomes[i] = checkOutcome{check: c, status: statusNotRun, findings: []quality.Finding{}}
-	}
-	reason := runChecksUntilStop(ctx, env, q, outcomes)
-	if err := ctx.Err(); err != nil {
+	outcomes, reason, err := runQualityChecks(ctx, env, q)
+	if err != nil {
 		return Report{}, err
 	}
 
 	if reason == "" {
-		rep := quality.Report{Schema: quality.SchemaVersion, RepoTreeHash: hashes.Tree, StartedAt: started}
-		for _, o := range outcomes {
-			rep.Checks = append(rep.Checks, quality.Result{
-				ID: o.check.ID, Category: o.check.Category, Title: o.check.Title,
-				Status: o.status, Findings: o.findings,
-			})
-		}
+		rep := qualityFileReport(outcomes, hashes.Tree, started)
 		data, err := rep.Marshal()
 		if err == nil {
 			if err = os.MkdirAll(runs, 0o755); err == nil {
@@ -89,6 +74,33 @@ func runQualityCheck(ctx context.Context, env Env, args Args) (Report, error) {
 		}
 	}
 	return qualityReport(env, outcomes, reason), nil
+}
+
+func runQualityChecks(ctx context.Context, env Env, q questStack) ([]checkOutcome, string, error) {
+	file, err := readQualityFile(filepath.Join(q.quest.Dir, "challenge", "starter", "quality.yml"))
+	if err != nil {
+		return nil, "", err
+	}
+	outcomes := make([]checkOutcome, len(file.Checks))
+	for i, c := range file.Checks {
+		outcomes[i] = checkOutcome{check: c, status: statusNotRun, findings: []quality.Finding{}}
+	}
+	reason := runChecksUntilStop(ctx, env, q, outcomes)
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	return outcomes, reason, nil
+}
+
+func qualityFileReport(outcomes []checkOutcome, tree, started string) quality.Report {
+	rep := quality.Report{Schema: quality.SchemaVersion, RepoTreeHash: tree, StartedAt: started}
+	for _, o := range outcomes {
+		rep.Checks = append(rep.Checks, quality.Result{
+			ID: o.check.ID, Category: o.check.Category, Title: o.check.Title,
+			Status: o.status, Findings: o.findings,
+		})
+	}
+	return rep
 }
 
 func readQualityFile(path string) (quality.File, error) {
@@ -154,11 +166,10 @@ func runChecksUntilStop(ctx context.Context, env Env, q questStack, outcomes []c
 	return ""
 }
 
-func qualityReport(env Env, outcomes []checkOutcome, reason string) Report {
+func qualityLines(outcomes []checkOutcome) (string, map[quality.Status]int) {
 	var text strings.Builder
 	counts := map[quality.Status]int{}
-	checks := make([]map[string]any, len(outcomes))
-	for i, o := range outcomes {
+	for _, o := range outcomes {
 		counts[o.status]++
 		label := strings.ReplaceAll(string(o.status), "_", " ")
 		fmt.Fprintf(&text, "%s %s: %s\n", o.check.ID, o.check.Category, label)
@@ -167,18 +178,26 @@ func qualityReport(env Env, outcomes []checkOutcome, reason string) Report {
 				fmt.Fprintf(&text, "  %s:%d: %s\n", f.Path, f.Line, f.Text)
 			}
 		}
-		checks[i] = map[string]any{"id": o.check.ID, "category": o.check.Category, "status": o.status, "findings": o.findings}
 	}
 	fmt.Fprintf(&text, "Quality: %d pass, %d warn, %d fail", counts[quality.Pass], counts[quality.Warn], counts[quality.Fail])
 	if n := counts[statusNotRun]; n > 0 {
 		fmt.Fprintf(&text, ", %d not run", n)
 	}
 	fmt.Fprintf(&text, ". %s", qualityNote)
+	return text.String(), counts
+}
+
+func qualityReport(env Env, outcomes []checkOutcome, reason string) Report {
+	text, counts := qualityLines(outcomes)
+	checks := make([]map[string]any, len(outcomes))
+	for i, o := range outcomes {
+		checks[i] = map[string]any{"id": o.check.ID, "category": o.check.Category, "status": o.status, "findings": o.findings}
+	}
 	fields := map[string]any{
 		"checks":  checks,
 		"summary": map[quality.Status]int{quality.Pass: counts[quality.Pass], quality.Warn: counts[quality.Warn], quality.Fail: counts[quality.Fail]},
 	}
-	rep := Report{Text: text.String(), Fields: fields}
+	rep := Report{Text: text, Fields: fields}
 	if reason != "" {
 		rep.Exit = exitFault
 		fields["error"] = reason

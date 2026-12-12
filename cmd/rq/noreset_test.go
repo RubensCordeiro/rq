@@ -92,7 +92,7 @@ func TestAFailedStageInsideOneStartFailsTheRunAndMarksTheLaterStagesNotRun(t *te
 	writeManifest(t, repo, strings.Replace(gateYML, "anti_cheat", "  - id: S3\n    name: It lasts\nanti_cheat", 1))
 	testerWithDescribe(t, eng, map[string]stageRun{"S1,S2,S3": {&joined, 1}}, `{"stages": [{"id": "S3", "requirements": [{"id": "S3.R1"}]}]}`, 0)
 
-	mustRun(t, h, 1, "test", "--all", "--no-reset", "--no-submit")
+	mustRun(t, h, 1, "test", "--all", "--no-quality", "--no-reset", "--no-submit")
 
 	if got := stagesRun(eng); !slices.Equal(got, []string{"S1,S2,S3"}) {
 		t.Fatalf("stages run %q", got)

@@ -56,7 +56,7 @@ func runResults(t *testing.T, repo string) results.File {
 func TestAllStagesTheAntiCheatCheckAndTheExtensionPassingGiveAPass(t *testing.T) {
 	h, repo, eng := gateQuest(t, gateRuns())
 
-	mustRun(t, h, 0, "test", "--all", "--no-submit")
+	mustRun(t, h, 0, "test", "--all", "--no-quality", "--no-submit")
 
 	if got := stagesRun(eng); !slices.Equal(got, []string{"S1", "S2", "AC", "X1"}) {
 		t.Fatalf("stages run %v", got)
@@ -91,7 +91,7 @@ func TestAFailedStage2SkipsTheLaterStagesTheAntiCheatCheckAndTheExtensions(t *te
 	writeManifest(t, repo, strings.Replace(gateYML, "anti_cheat", "  - id: S3\n    name: It lasts\nanti_cheat", 1))
 	testerWithDescribe(t, eng, runs, `{"stages": [{"id": "S3", "requirements": [{"id": "S3.R1"}]}]}`, 0)
 
-	mustRun(t, h, 1, "test", "--all", "--no-submit")
+	mustRun(t, h, 1, "test", "--all", "--no-quality", "--no-submit")
 
 	if got := stagesRun(eng); !slices.Equal(got, []string{"S1", "S2"}) {
 		t.Fatalf("stages run %v", got)
@@ -118,7 +118,7 @@ func TestAFailedAC1PrintsOnlyItsLineFailsTheRunAndRunsNoExtension(t *testing.T) 
 	runs["AC"] = failedAC1()
 	h, repo, eng := gateQuest(t, runs)
 
-	mustRun(t, h, 1, "test", "--all", "--no-submit")
+	mustRun(t, h, 1, "test", "--all", "--no-quality", "--no-submit")
 
 	if got := stagesRun(eng); !slices.Equal(got, []string{"S1", "S2", "AC"}) {
 		t.Fatalf("stages run %v", got)
@@ -140,7 +140,7 @@ func TestAFailedX1IsShownAndLeavesTheStatusPass(t *testing.T) {
 	runs["X1"] = extensionRun("X1", results.Fail, 1, failReq("X1.R1", "--level printed every line", ""))
 	h, repo, _ := gateQuest(t, runs)
 
-	mustRun(t, h, 0, "test", "--all", "--no-submit")
+	mustRun(t, h, 0, "test", "--all", "--no-quality", "--no-submit")
 
 	want := "AC1 pass\nX1.R1 fail: --level printed every line\npass: 2 of 2 Stages in 0 s\nExtensions: 0 of 1 passed\n"
 	if out := h.stdout.String(); !strings.HasSuffix(out, want+debriefsLater) {
@@ -165,7 +165,7 @@ func TestTheLabIsResetBeforeTheAntiCheatCheckAndBeforeEachExtension(t *testing.T
 	}
 	testerByStage(t, eng, runs)
 
-	mustRun(t, h, 0, "test", "--all", "--no-submit")
+	mustRun(t, h, 0, "test", "--all", "--no-quality", "--no-submit")
 
 	want := []string{"Run describe"}
 	for _, id := range []string{"S1", "S2", "AC", "X1", "X2"} {
@@ -204,7 +204,7 @@ func TestATesterThatDiesInAnExtensionIsListedUnderExtensionsAndLeavesTheStatusPa
 	delete(runs, "X1")
 	h, repo, _ := gateQuest(t, runs)
 
-	mustRun(t, h, 0, "test", "--all", "--no-submit")
+	mustRun(t, h, 0, "test", "--all", "--no-quality", "--no-submit")
 
 	out := h.stdout.String()
 	if !strings.Contains(out, "X1 error: the Tester crashed in X1") || !strings.HasSuffix(out, "pass: 2 of 2 Stages in 0 s\nExtensions: 0 of 1 passed\n"+debriefsLater) {
@@ -221,7 +221,7 @@ func TestATesterThatDiesInTheAntiCheatRunIsAnErrorListedUnderAntiCheat(t *testin
 	delete(runs, "AC")
 	h, repo, eng := gateQuest(t, runs)
 
-	mustRun(t, h, 2, "test", "--all", "--no-submit")
+	mustRun(t, h, 2, "test", "--all", "--no-quality", "--no-submit")
 
 	if got := stagesRun(eng); !slices.Equal(got, []string{"S1", "S2", "AC"}) {
 		t.Fatalf("stages run %v", got)
@@ -235,7 +235,7 @@ func TestATesterThatDiesInTheAntiCheatRunIsAnErrorListedUnderAntiCheat(t *testin
 func TestAllJSONListsTheAntiCheatCheckAndTheExtensionsApartFromTheStages(t *testing.T) {
 	h, _, _ := gateQuest(t, gateRuns())
 
-	mustRun(t, h, 0, "test", "--all", "--no-submit", "--json")
+	mustRun(t, h, 0, "test", "--all", "--no-quality", "--no-submit", "--json")
 
 	out := h.json()
 	for key, want := range map[string][]string{

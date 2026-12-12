@@ -44,7 +44,7 @@ var testCommand = command{
 		fs.BoolVar(&a.NoSubmit, "no-submit", false, "")
 		fs.BoolVar(&a.All, "all", false, "")
 		fs.BoolVar(&a.NoReset, "no-reset", false, "")
-		fs.Bool("no-quality", false, "")
+		fs.BoolVar(&a.NoQuality, "no-quality", false, "")
 		unsafeFlag(fs, a)
 	},
 	run: runTest,
@@ -269,6 +269,14 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		}
 	}
 
+	var qualityMap map[string]string
+	var qualityText, qualitySkipped string
+	if args.All && !args.NoQuality {
+		if qualityMap, qualityText, qualitySkipped, err = gateQuality(ctx, env, q); err != nil {
+			return Report{}, err
+		}
+	}
+
 	parts := make([]results.Part, 0, len(outcomes))
 	for _, o := range outcomes {
 		if o.sharesPart {
@@ -305,6 +313,7 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 		Describe:     skipped,
 		Partial:      ri.noReset,
 		Integrity:    integrity,
+		Quality:      qualityMap,
 	})
 	if err != nil {
 		return Report{}, fault(fmt.Errorf("cannot join the parts: %w", err))
@@ -334,7 +343,11 @@ func runTest(ctx context.Context, env Env, args Args) (Report, error) {
 	if latest, err = latestStages(env.Repo, man); err != nil {
 		return Report{}, err
 	}
-	report := testReport(outcomes, file, status, extension, latest, ri, env.Now().Sub(ri.started))
+	report := testReport(outcomes, file, status, extension, latest, ri, env.Now().Sub(ri.started), qualityText)
+	report.Fields["quality"] = file.Quality
+	if qualitySkipped != "" {
+		report.Fields["quality_skipped"] = qualitySkipped
+	}
 	report.Fields["current_stage"] = nil
 	if current != "" {
 		report.Fields["current_stage"] = current
@@ -679,7 +692,7 @@ func extensionStatus(o stageOutcome, run results.Status) results.Status {
 	return results.Fail
 }
 
-func testReport(outcomes []stageOutcome, file results.File, status results.Status, extension string, latest map[string]string, ri runInfo, elapsed time.Duration) Report {
+func testReport(outcomes []stageOutcome, file results.File, status results.Status, extension string, latest map[string]string, ri runInfo, elapsed time.Duration, qualityText string) Report {
 	var b strings.Builder
 	stages := []stageJSON{}
 	var antiCheat, extensions []stageJSON
@@ -705,6 +718,9 @@ func testReport(outcomes []stageOutcome, file results.File, status results.Statu
 			fmt.Fprintf(&b, "%s not run: an earlier Stage failed\n", s.ID)
 			stages = append(stages, notRunJSON(s))
 		}
+	}
+	if qualityText != "" {
+		b.WriteString(qualityText + "\n")
 	}
 	what := fmt.Sprintf("%d of %d Stages", passed, len(ri.gate))
 	if extension != "" {
@@ -907,4 +923,24 @@ func randomHex(n int) (string, error) {
 		return "", &ExitError{Code: exitFault, Msg: fmt.Sprintf("cannot make random bytes: %v", err), Err: err}
 	}
 	return hex.EncodeToString(buf), nil
+}
+
+func gateQuality(ctx context.Context, env Env, q questStack) (map[string]string, string, string, error) {
+	outcomes, reason, err := runQualityChecks(ctx, env, q)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, "", "", err
+		}
+		var ee *ExitError
+		if errors.As(err, &ee) {
+			err = errors.New(ee.Msg)
+		}
+		reason = err.Error()
+	}
+	if reason != "" {
+		return map[string]string{}, "Quality skipped: " + reason, reason, nil
+	}
+	rep := qualityFileReport(outcomes, "", "")
+	text, _ := qualityLines(outcomes)
+	return rep.Map(), text, "", nil
 }
