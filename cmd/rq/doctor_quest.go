@@ -17,13 +17,14 @@ const (
 	checkBindMount = "bind_mount"
 	checkLabSubnet = "lab_subnet"
 	checkLabExec   = "lab_exec"
+	checkTools     = "tools"
 
 	registryHost = "127.0.0.1:5000"
 	execTimeout  = 10 * time.Second
 	noQuestYet   = "no Quest yet"
 )
 
-var localChecks = []string{checkRegistry, checkBindMount, checkLabSubnet, checkLabExec}
+var localChecks = []string{checkRegistry, checkBindMount, checkLabSubnet, checkLabExec, checkTools}
 
 func questChecks(ctx context.Context, env Env, engineUp bool) []check {
 	noQuest := []check{newCheck(checkBindMount, statusInfo, noQuestYet)}
