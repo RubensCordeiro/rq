@@ -2,7 +2,10 @@ package fakeservertest
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -96,7 +99,7 @@ func Run(t *testing.T, k fakeserver.Kind) {
 		f := start(t, k)
 		calls := [][2]string{
 			{"GET", "/_rq/info"}, {"GET", "/_rq/now"}, {"POST", "/_rq/reset"},
-			{"GET", "/_rq/script"}, {"PUT", "/_rq/script"}, {"GET", "/_rq/counters"},
+			{"GET", "/_rq/requests"}, {"GET", "/_rq/script"}, {"PUT", "/_rq/script"}, {"GET", "/_rq/counters"},
 			{"POST", "/_rq/control"}, {"GET", "/_rq/unknown"},
 		}
 		for _, c := range calls {
@@ -243,6 +246,135 @@ func Run(t *testing.T, k fakeserver.Kind) {
 		}
 	})
 
+	t.Run("log_redacts_secret_headers", func(t *testing.T) {
+		f := start(t, k)
+		req, err := http.NewRequest("GET", "http://"+f.srv.PublicAddr()+"/rq-contract-probe", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, value := range map[string]string{
+			"Authorization": "Bearer sk-secret", "X-Api-Key": "sk-secret", "Cookie": "a=sk-secret", "Set-Cookie": "b=sk-secret", "X-Probe": "visible",
+		} {
+			req.Header.Set(name, value)
+		}
+		f.do(req)
+		entries := f.entries("")
+		if len(entries) != 1 {
+			t.Fatalf("log has %d entries, want 1", len(entries))
+		}
+		headers := entries[0]["request"].(map[string]any)["headers"].(map[string]any)
+		for _, name := range []string{"authorization", "x-api-key", "cookie", "set-cookie"} {
+			if got := fmt.Sprint(headers[name]); got != "[<redacted>]" {
+				t.Errorf("header %s is %s, want [<redacted>]", name, got)
+			}
+		}
+		if got := fmt.Sprint(headers["x-probe"]); got != "[visible]" {
+			t.Errorf("header x-probe is %s", got)
+		}
+		if strings.Contains(f.logText(), "sk-secret") {
+			t.Error("the log shows a secret value")
+		}
+	})
+
+	t.Run("log_seq_keeps_rising_across_reset", func(t *testing.T) {
+		f := start(t, k)
+		f.get("/rq-contract-probe")
+		f.get("/rq-contract-probe")
+		f.call("POST", "/_rq/reset", "")
+		if _, body := f.call("GET", "/_rq/requests", ""); len(body["requests"].([]any)) != 0 || body["dropped"] != 0.0 || body["epoch"] != 1.0 {
+			t.Fatalf("log after reset %v", body)
+		}
+		f.get("/rq-contract-probe")
+		entries := f.entries("")
+		if len(entries) != 1 || entries[0]["seq"] != 3.0 {
+			t.Fatalf("log after reset and one request %v", entries)
+		}
+	})
+
+	t.Run("log_body_cut_keeps_full_hash", func(t *testing.T) {
+		f := start(t, k)
+		payload := strings.Repeat("a", 300*1024)
+		req, err := http.NewRequest("POST", "http://"+f.srv.PublicAddr()+"/rq-contract-probe", strings.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "text/plain")
+		f.do(req)
+		entry := f.entries("")[0]["request"].(map[string]any)
+		sum := sha256.Sum256([]byte(payload))
+		if entry["body_truncated"] != true || entry["body_sha256"] != hex.EncodeToString(sum[:]) {
+			t.Fatalf("truncated %v hash %v", entry["body_truncated"], entry["body_sha256"])
+		}
+		if got, _ := entry["body"].(string); len(got) != 256*1024 {
+			t.Fatalf("logged body has %d bytes, want %d", len(got), 256*1024)
+		}
+	})
+
+	t.Run("log_ring_drops_oldest", func(t *testing.T) {
+		f := start(t, k)
+		const sent = 10001
+		var wg sync.WaitGroup
+		jobs := make(chan struct{})
+		for range 16 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for range jobs {
+					f.get("/rq-contract-probe")
+				}
+			}()
+		}
+		for range sent {
+			jobs <- struct{}{}
+		}
+		close(jobs)
+		wg.Wait()
+		_, body := f.call("GET", "/_rq/requests?limit=10000", "")
+		entries := body["requests"].([]any)
+		first := entries[0].(map[string]any)["seq"]
+		if len(entries) != 10000 || body["dropped"] != 1.0 || first != 2.0 {
+			t.Fatalf("log has %d entries, dropped %v, first seq %v", len(entries), body["dropped"], first)
+		}
+	})
+
+	t.Run("wait_done_returns_when_entry_closes", func(t *testing.T) {
+		f := start(t, k)
+		pr, pw := io.Pipe()
+		t.Cleanup(func() { _ = pw.Close() })
+		req, err := http.NewRequest("POST", "http://"+f.srv.PublicAddr()+"/rq-contract-probe", pr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			if resp, err := http.DefaultClient.Do(req); err == nil {
+				_ = resp.Body.Close()
+			}
+		}()
+		deadline := time.Now().Add(2 * time.Second)
+		for len(f.entries("")) == 0 {
+			if time.Now().After(deadline) {
+				t.Fatal("the request never reached the log")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		if open := f.entries("")[0]["response"].(map[string]any)["done"]; open != false {
+			t.Fatalf("entry done is %v while the request is open", open)
+		}
+
+		began := time.Now()
+		entries := f.entries("?wait_done_ms=300")
+		if took := time.Since(began); took < 250*time.Millisecond || took > 2*time.Second || entries[0]["response"].(map[string]any)["done"] != false {
+			t.Fatalf("wait with an open entry took %v", took)
+		}
+
+		time.AfterFunc(100*time.Millisecond, func() { _ = pw.Close() })
+		began = time.Now()
+		entries = f.entries("?wait_done_ms=10000")
+		if took := time.Since(began); took > 3*time.Second || entries[0]["response"].(map[string]any)["done"] != true {
+			t.Fatalf("wait did not return when the entry closed: took %v, entry %v", took, entries[0]["response"])
+		}
+	})
+
 	t.Run("serve_fails_when_no_interface_matches_cidr", func(t *testing.T) {
 		port := freePort(t)
 		const cidr = "203.0.113.0/24"
@@ -259,6 +391,54 @@ func Run(t *testing.T, k fakeserver.Kind) {
 		}
 		_ = ln.Close()
 	})
+}
+
+func (f *fake) do(req *http.Request) {
+	f.t.Helper()
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+}
+
+func (f *fake) get(path string) {
+	req, err := http.NewRequest("GET", "http://"+f.srv.PublicAddr()+path, nil)
+	if err != nil {
+		f.t.Error(err)
+		return
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		f.t.Error(err)
+		return
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+}
+
+func (f *fake) entries(query string) []map[string]any {
+	f.t.Helper()
+	_, body := f.call("GET", "/_rq/requests"+query, "")
+	var out []map[string]any
+	for _, e := range body["requests"].([]any) {
+		out = append(out, e.(map[string]any))
+	}
+	return out
+}
+
+func (f *fake) logText() string {
+	f.t.Helper()
+	req, _ := http.NewRequest("GET", "http://"+f.srv.AdminAddr()+"/_rq/requests", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(resp.Body)
+	return string(raw)
 }
 
 func dials(addr string) bool {
