@@ -2,6 +2,7 @@ package results
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -207,6 +208,14 @@ func Validate(f File, c Catalog) []error {
 	if f.Integrity == IntegrityModified && f.Status != Fail {
 		errs = append(errs, fmt.Errorf("integrity is modified, so the status must be fail, not %q", f.Status))
 	}
+	for _, id := range slices.Sorted(maps.Keys(f.Quality)) {
+		if !qualityID.MatchString(id) {
+			errs = append(errs, fmt.Errorf("quality has the key %q, which is not Q1 to Q5", id))
+		}
+		if v := f.Quality[id]; v != "pass" && v != "warn" && v != "fail" {
+			errs = append(errs, fmt.Errorf("quality %s is %q, not pass, warn or fail", id, v))
+		}
+	}
 	check := func(stages []Stage, validate func(Requirement, Catalog) error) {
 		for _, s := range stages {
 			for _, r := range s.Requirements {
@@ -222,6 +231,8 @@ func Validate(f File, c Catalog) []error {
 	check(f.Extensions, validateRequirement)
 	return errs
 }
+
+var qualityID = regexp.MustCompile(`^Q[1-5]$`)
 
 var syntheticID = regexp.MustCompile(`^S[0-9]+\.R0$`)
 

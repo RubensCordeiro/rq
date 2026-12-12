@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "repo_tree_hash": "0000000000000000000000000000000000000000000000000000000000000001",
+  "started_at": "2026-12-12T10:00:00Z",
+  "checks": [
+    {"id": "Q1", "category": "lint", "title": "Lint", "status": "fail", "findings": [
+      {"path": "app/main.py", "line": 12, "text": "F401 `os` imported but unused"}
+    ]},
+    {"id": "Q2", "category": "types", "title": "Types", "status": "warn", "findings": []},
+    {"id": "Q3", "category": "complexity", "title": "Complexity", "status": "pass", "findings": []},
+    {"id": "Q4", "category": "structure", "title": "Structure", "status": "error", "findings": []},
+    {"id": "Q5", "category": "tests", "title": "Tests", "status": "pass", "findings": []}
+  ]
+}

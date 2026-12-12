@@ -41,8 +41,8 @@ func roundTrip[T any](t *testing.T, path string) {
 
 func TestEveryResultsSampleReadsAndWritesBackEqual(t *testing.T) {
 	files, _ := filepath.Glob("../testdata/results/*.json")
-	if len(files) != 6 {
-		t.Fatalf("want 6 results samples, found %d", len(files))
+	if len(files) != 7 {
+		t.Fatalf("want 7 results samples, found %d", len(files))
 	}
 	for _, f := range files {
 		roundTrip[results.File](t, f)

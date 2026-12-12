@@ -16,8 +16,9 @@ var messagePrinter = message.NewPrinter(language.English)
 type Name string
 
 const (
-	Results Name = "results.schema.json"
-	Catalog Name = "catalog.schema.json"
+	Results       Name = "results.schema.json"
+	Catalog       Name = "catalog.schema.json"
+	QualityReport Name = "quality-report.schema.json"
 )
 
 //go:embed results.schema.json
@@ -26,12 +27,17 @@ var resultsSchema []byte
 //go:embed catalog.schema.json
 var catalogSchema []byte
 
+//go:embed quality-report.schema.json
+var qualityReportSchema []byte
+
 func Bytes(n Name) []byte {
 	switch n {
 	case Results:
 		return resultsSchema
 	case Catalog:
 		return catalogSchema
+	case QualityReport:
+		return qualityReportSchema
 	}
 	return nil
 }
