@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "run": {
+    "stage": "S1",
+    "images": {}
+  },
+  "collectors": {
+    "compose_config": {
+      "status": "ok",
+      "started_ms": 0,
+      "duration_ms": 5,
+      "data": {
+        "name": "rq-try-hello",
+        "services": {
+          "hello": {
+            "image": "rq-try-hello",
+            "environment": {
+              "PORT": "8080",
+              "DB_PASSWORD": "<redacted>"
+            },
+            "ports": [
+              {
+                "mode": "ingress",
+                "target": 8080,
+                "published": "18080",
+                "protocol": "tcp",
+                "host_ip": "127.0.0.1"
+              }
+            ],
+            "volumes": [
+              {
+                "type": "volume",
+                "source": "data",
+                "target": "/data"
+              }
+            ],
+            "networks": {
+              "default": null
+            },
+            "restart": "unless-stopped",
+            "command": [
+              "serve"
+            ]
+          }
+        },
+        "networks": {
+          "default": {
+            "name": "rq-try-hello_default"
+          }
+        },
+        "volumes": {
+          "data": {
+            "name": "rq-try-hello_data"
+          }
+        }
+      }
+    }
+  },
+  "probes": {}
+}
