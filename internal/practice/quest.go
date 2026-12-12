@@ -223,6 +223,22 @@ func (q Quest) LabNetworks() ([]LabNetwork, error) {
 	return out, nil
 }
 
+func (q Quest) IsEngine() (bool, error) {
+	data, err := os.ReadFile(filepath.Join(q.Dir, "quest.yml"))
+	if err != nil {
+		return false, fmt.Errorf("cannot read quests/%s/quest.yml: %v", q.Folder, err)
+	}
+	var qy struct {
+		Sandbox struct {
+			Kind string `yaml:"kind"`
+		} `yaml:"sandbox"`
+	}
+	if err := yaml.Unmarshal(data, &qy); err != nil {
+		return false, fmt.Errorf("quests/%s/quest.yml is not valid: %v", q.Folder, err)
+	}
+	return qy.Sandbox.Kind == "engine", nil
+}
+
 type Requires struct {
 	DockerMemoryGB float64 `yaml:"docker_memory_gb"`
 	DiskGB         float64 `yaml:"disk_gb"`
