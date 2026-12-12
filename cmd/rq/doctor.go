@@ -83,6 +83,7 @@ func runDoctor(ctx context.Context, env Env, _ Args) (Report, error) {
 	}
 	checks = append(checks, machineChecks(ctx, env, need, engineUp)...)
 	checks = append(checks, questChecks(ctx, env, engineUp)...)
+	checks = append(checks, toolsChecks(env)...)
 	checks = append(checks, uvCheck(env), questDiskCheck(ctx, env, engineUp))
 
 	var text strings.Builder

@@ -276,8 +276,11 @@ func unpack(archive, dest string, maxBytes int64) error {
 		return newError(Integrity, "the kit is not a zstd file: %v", err)
 	}
 	defer zr.Close()
+	return unpackTar(zr, dest, maxBytes, "the kit")
+}
 
-	tr := tar.NewReader(zr)
+func unpackTar(r io.Reader, dest string, maxBytes int64, what string) error {
+	tr := tar.NewReader(r)
 	seen := map[string]bool{}
 	var total int64
 	for count := 0; ; count++ {
@@ -286,36 +289,36 @@ func unpack(archive, dest string, maxBytes int64) error {
 			return nil
 		}
 		if err != nil {
-			return newError(Integrity, "the kit archive is damaged: %v", err)
+			return newError(Integrity, "%s archive is damaged: %v", what, err)
 		}
 		if count >= maxEntries {
-			return newError(Integrity, "the kit has too many entries")
+			return newError(Integrity, "%s has too many entries", what)
 		}
-		rel, err := safeName(hdr.Name)
+		rel, err := safeName(hdr.Name, what)
 		if err != nil {
 			return err
 		}
 		key := strings.ToLower(rel)
 		if seen[key] {
-			return newError(Integrity, "the kit lists %s twice (paths are compared ignoring case)", rel)
+			return newError(Integrity, "%s lists %s twice (paths are compared ignoring case)", what, rel)
 		}
 		seen[key] = true
 		full := filepath.Join(dest, filepath.FromSlash(rel))
 		switch hdr.Typeflag {
 		case tar.TypeDir:
 			if err := os.MkdirAll(full, 0o755); err != nil {
-				return newError(Integrity, "the kit has a path that clashes with another: %s", hdr.Name)
+				return newError(Integrity, "%s has a path that clashes with another: %s", what, hdr.Name)
 			}
 		case tar.TypeReg:
 			if hdr.Size < 0 || hdr.Size > maxBytes-total {
-				return newError(Integrity, "the kit unpacked size passes the %d bytes the catalog allows", maxBytes)
+				return newError(Integrity, "%s unpacked size passes the %d bytes allowed", what, maxBytes)
 			}
 			total += hdr.Size
-			if err := writeFile(full, tr, hdr); err != nil {
+			if err := writeFile(full, tr, hdr, what); err != nil {
 				return err
 			}
 		default:
-			return newError(Integrity, "the kit has %s, which is not a plain file or folder (%s); refused", rel, typeName(hdr.Typeflag))
+			return newError(Integrity, "%s has %s, which is not a plain file or folder (%s); refused", what, rel, typeName(hdr.Typeflag))
 		}
 	}
 }
@@ -336,7 +339,7 @@ func typeName(flag byte) string {
 	return fmt.Sprintf("entry type %d", flag)
 }
 
-func safeName(name string) (string, error) {
+func safeName(name, what string) (string, error) {
 	bad := name == "" || strings.HasPrefix(name, "/") || strings.ContainsAny(name, "\\\x00") ||
 		(len(name) > 1 && name[1] == ':')
 	if !bad {
@@ -348,14 +351,14 @@ func safeName(name string) (string, error) {
 		}
 	}
 	if bad {
-		return "", newError(Integrity, "the kit has an unsafe path %q; refused", name)
+		return "", newError(Integrity, "%s has an unsafe path %q; refused", what, name)
 	}
 	return path.Clean(name), nil
 }
 
-func writeFile(full string, r io.Reader, hdr *tar.Header) error {
+func writeFile(full string, r io.Reader, hdr *tar.Header, what string) error {
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		return newError(Integrity, "the kit has a path that clashes with another: %s", hdr.Name)
+		return newError(Integrity, "%s has a path that clashes with another: %s", what, hdr.Name)
 	}
 	mode := os.FileMode(0o644)
 	if hdr.Mode&0o111 != 0 {
@@ -363,11 +366,11 @@ func writeFile(full string, r io.Reader, hdr *tar.Header) error {
 	}
 	out, err := os.OpenFile(full, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
-		return newError(Integrity, "the kit has a path that clashes with another: %s", hdr.Name)
+		return newError(Integrity, "%s has a path that clashes with another: %s", what, hdr.Name)
 	}
 	if _, err := io.CopyN(out, r, hdr.Size); err != nil {
 		_ = out.Close()
-		return newError(Integrity, "the kit archive is damaged: %v", err)
+		return newError(Integrity, "%s archive is damaged: %v", what, err)
 	}
 	if err := out.Close(); err != nil {
 		return newError(Fault, "cannot write %s: %v", full, err)
