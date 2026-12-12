@@ -154,3 +154,37 @@ func TestConfigFromEnvReadsTheVariablesAndDefaultsThePorts(t *testing.T) {
 		t.Fatalf("bad admin port returned %v", err)
 	}
 }
+
+func TestAKindAdminHandlerIsGuardedAndNeverWinsOverTheBuiltIns(t *testing.T) {
+	s := &stub{script: []byte(`{"scenarios": []}`)}
+	k := s.kind()
+	k.Admin = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "kind admin "+r.URL.Path)
+	})
+	srv := startStub(t, k)
+
+	if status, body := adminCall(t, srv, "GET", "/_rq/objects", ""); status != 200 || body != "kind admin /_rq/objects" {
+		t.Fatalf("kind admin answered %d %s", status, body)
+	}
+	if status, body := adminCall(t, srv, "GET", "/_rq/script", ""); status != 200 || body != `{"scenarios": []}` {
+		t.Fatalf("built-in script answered %d %s", status, body)
+	}
+
+	resp, err := http.Get("http://" + srv.AdminAddr() + "/_rq/objects")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("no token answered %d", resp.StatusCode)
+	}
+
+	resp, err = http.Get("http://" + srv.PublicAddr() + "/_rq/objects")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusTeapot {
+		t.Fatalf("public port answered %d, want the kind's public handler", resp.StatusCode)
+	}
+}

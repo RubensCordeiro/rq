@@ -5,74 +5,20 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/RubensCordeiro/rq/rqkit"
 	"github.com/RubensCordeiro/rq/rqkit/fakeserver"
+	"github.com/RubensCordeiro/rq/rqkit/fakeservertest"
 	"github.com/RubensCordeiro/rq/rqkit/httpscript"
 	"github.com/RubensCordeiro/rq/rqkit/rqfake"
 )
 
-type httpStub struct {
-	mu      sync.Mutex
-	script  []byte
-	actions []map[string]any
-	calls   map[string]int
-	public  int
-}
-
-func (s *httpStub) kind() fakeserver.Kind {
-	s.calls = map[string]int{}
-	return fakeserver.Kind{
-		Name:    "http",
-		Version: "1.0.0",
-		Public: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			s.mu.Lock()
-			s.public++
-			id := r.Header.Get("X-Route")
-			s.calls[id]++
-			s.mu.Unlock()
-			l := fakeserver.LogOf(r)
-			if id != "" {
-				l.Scenario(id)
-				l.Extra("route", id)
-			}
-			l.Step(1)
-			l.Extra("profile", "healthy")
-			l.Extra("verify", r.Header.Get("X-Verify"))
-			_, _ = io.Copy(io.Discard, r.Body)
-			w.WriteHeader(http.StatusAccepted)
-		}),
-		Script: func(doc []byte) (int, []fakeserver.ScriptError) {
-			s.mu.Lock()
-			s.script = doc
-			s.mu.Unlock()
-			return 1, nil
-		},
-		Counter: func() any {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			routes := map[string]any{}
-			for id, n := range s.calls {
-				routes[id] = map[string]any{"calls": n}
-			}
-			return map[string]any{"routes": routes, "profile": "healthy"}
-		},
-		Control: func(action string, args map[string]any) (any, error) {
-			s.mu.Lock()
-			s.actions = append(s.actions, args)
-			s.mu.Unlock()
-			return nil, nil
-		},
-	}
-}
-
-func startHTTP(t *testing.T) (*httpStub, *fakeserver.Server, map[string]string) {
+func startHTTP(t *testing.T) (*fakeservertest.Stub, *fakeserver.Server, map[string]string) {
 	t.Helper()
-	stub := &httpStub{}
-	srv, err := fakeserver.Start(stub.kind(), fakeserver.Config{
+	stub := &fakeservertest.Stub{}
+	srv, err := fakeserver.Start(stub.Kind(), fakeserver.Config{
 		Name: "carrier", Token: "tok", AdminCIDR: "127.0.0.0/8", PublicHost: "127.0.0.1", Stdout: io.Discard,
 	})
 	if err != nil {
@@ -112,8 +58,8 @@ func TestHTTP(t *testing.T) {
 			t.Fatalf("exit %d %+v", code, p.Stages)
 		}
 		want, _ := httpscript.Marshal(okScript())
-		if !bytes.Equal(stub.script, want) {
-			t.Fatalf("stub saw %s, want %s", stub.script, want)
+		if !bytes.Equal(stub.Script(), want) {
+			t.Fatalf("stub saw %s, want %s", stub.Script(), want)
 		}
 	})
 
@@ -127,7 +73,7 @@ func TestHTTP(t *testing.T) {
 		if len(first(p).Detail) == 0 || !strings.Contains(first(p).Detail[0], "profiles.healthy.routes[0].path") {
 			t.Fatalf("detail %q", first(p).Detail)
 		}
-		if stub.script != nil {
+		if stub.Script() != nil {
 			t.Fatal("an invalid script was sent")
 		}
 	})
@@ -141,7 +87,7 @@ func TestHTTP(t *testing.T) {
 				t.Fatalf("no detail for %s", raw)
 			}
 		}
-		if stub.script != nil {
+		if stub.Script() != nil {
 			t.Fatal("an invalid script was sent")
 		}
 	})
@@ -150,8 +96,8 @@ func TestHTTP(t *testing.T) {
 		stub, _, env := startHTTP(t)
 		raw := `{ "profiles": {"a": {"routes": [{"id":"r","path":"/x","respond":[{"status":200}]}]}} }`
 		code, p := runPart(t, "fake:http", env, func(t *rqkit.T) { rqfake.HTTP(t, "carrier").PutRaw([]byte(raw)) })
-		if code != 0 || string(stub.script) != raw {
-			t.Fatalf("exit %d %+v script %s", code, p.Stages, stub.script)
+		if code != 0 || string(stub.Script()) != raw {
+			t.Fatalf("exit %d %+v script %s", code, p.Stages, stub.Script())
 		}
 	})
 
@@ -253,8 +199,8 @@ func TestHTTP(t *testing.T) {
 		if code != 0 || !refused || !accepted {
 			t.Fatalf("exit %d %+v refused %v accepted %v", code, p.Stages, refused, accepted)
 		}
-		if len(stub.actions) != 1 || stub.actions[0]["action"] != "set_profile" || stub.actions[0]["profile"] != "slow" {
-			t.Fatalf("actions %v", stub.actions)
+		if len(stub.Actions()) != 1 || stub.Actions()[0]["action"] != "set_profile" || stub.Actions()[0]["profile"] != "slow" {
+			t.Fatalf("actions %v", stub.Actions())
 		}
 	})
 
@@ -284,7 +230,7 @@ func TestHTTP(t *testing.T) {
 	t.Run("never_touches_public_port", func(t *testing.T) {
 		stub, srv, env := startHTTP(t)
 		appCall(t, srv, "rate", "GET", "/rates", "")
-		before := stub.public
+		before := stub.PublicHits()
 		code, p := runPart(t, "fake:http", env, func(t *rqkit.T) {
 			f := rqfake.HTTP(t, "carrier")
 			f.Load(okScript())
@@ -300,8 +246,8 @@ func TestHTTP(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("exit %d %+v", code, p.Stages)
 		}
-		if stub.public != before {
-			t.Fatalf("the Tester made %d calls on the public port", stub.public-before)
+		if stub.PublicHits() != before {
+			t.Fatalf("the Tester made %d calls on the public port", stub.PublicHits()-before)
 		}
 	})
 }
