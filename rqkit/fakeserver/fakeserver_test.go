@@ -188,3 +188,29 @@ func TestAKindAdminHandlerIsGuardedAndNeverWinsOverTheBuiltIns(t *testing.T) {
 		t.Fatalf("public port answered %d, want the kind's public handler", resp.StatusCode)
 	}
 }
+
+func TestAScriptOver1MBIsRefusedWith422AndKeepsTheOldOne(t *testing.T) {
+	s := &stub{script: []byte(`{"scenarios": []}`)}
+	srv := startStub(t, s.kind())
+
+	big := `{"scenarios": ["` + strings.Repeat("a", 1<<20) + `"]}`
+	status, body := adminCall(t, srv, "PUT", "/_rq/script", big)
+	if status != http.StatusUnprocessableEntity || !strings.Contains(body, `"path":"$"`) {
+		t.Fatalf("big script answered %d %s", status, body)
+	}
+	if _, body = adminCall(t, srv, "GET", "/_rq/script", ""); body != `{"scenarios": []}` {
+		t.Fatalf("script after refusal %s", body)
+	}
+}
+
+func TestInfoShowsTheBuildTheKindGives(t *testing.T) {
+	s := &stub{}
+	k := s.kind()
+	k.Build = "abc123"
+	srv := startStub(t, k)
+
+	_, body := adminCall(t, srv, "GET", "/_rq/info", "")
+	if !strings.Contains(body, `"build":"abc123"`) {
+		t.Fatalf("info answered %s", body)
+	}
+}

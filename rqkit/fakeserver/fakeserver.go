@@ -18,6 +18,7 @@ import (
 type Kind struct {
 	Name          string
 	Version       string
+	Build         string
 	Public        http.Handler
 	Script        func(doc []byte) (scenarios int, errs []ScriptError)
 	CurrentScript func() []byte
@@ -170,7 +171,7 @@ func (s *Server) adminHandler() http.Handler {
 			"kind":         s.kind.Name,
 			"name":         s.config.Name,
 			"version":      s.kind.Version,
-			"build":        build(),
+			"build":        s.build(),
 			"image_digest": s.config.ImageDigest,
 		})
 	})
@@ -195,7 +196,7 @@ func (s *Server) adminHandler() http.Handler {
 		doc, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"errors": []ScriptError{{Path: "$", Message: "script is larger than 1 MB"}}})
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"errors": []ScriptError{{Path: "$", Message: "script is larger than 1 MB"}}})
 			return
 		}
 		if err != nil {
@@ -276,7 +277,10 @@ func (s *Server) requireToken(next http.Handler) http.Handler {
 	})
 }
 
-func build() string {
+func (s *Server) build() string {
+	if s.kind.Build != "" {
+		return s.kind.Build
+	}
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return "unknown"
