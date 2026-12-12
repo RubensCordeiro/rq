@@ -1,11 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/RubensCordeiro/rq/rqkit"
 	"github.com/RubensCordeiro/rq/rqkit/results"
@@ -29,6 +32,20 @@ var tester = rqkit.Tester{
 				t.Check(logs["box"].Lines > 0, msgNoLogs, nil)
 			}},
 		},
+	}, {
+		ID:    "S2",
+		Title: "Inspect",
+		Requirements: []rqkit.Requirement{
+			{ID: "S2.R1", Title: "The box is described", Check: func(t *rqkit.T) {
+				in := rqfacts.Collector[rqfacts.Inspect](t, "inspect")
+				for _, c := range in.Containers {
+					fmt.Println("container", c.Service, "user", c.User)
+				}
+				for _, im := range in.Images {
+					fmt.Println("image", strings.TrimSuffix(im.Tags[0], ":latest"), im.SizeBytes>>20, "MB")
+				}
+			}},
+		},
 	}},
 }
 
@@ -41,23 +58,29 @@ func main() {
 }
 
 func run(facts string) int {
+	raw, err := os.ReadFile(facts)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
 	sum := os.Getenv("RQ_FACTS_SHA256")
 	if sum == "" {
-		raw, err := os.ReadFile(facts)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 2
-		}
 		h := sha256.Sum256(raw)
 		sum = hex.EncodeToString(h[:])
 	}
+	var file rqfacts.File
+	if err := json.Unmarshal(raw, &file); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	stage := cmp.Or(file.Run.Stage, "S1")
 	out, err := os.MkdirTemp("", "factsdemo")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
 	defer func() { _ = os.RemoveAll(out) }()
-	code := rqkit.Run(tester, map[string]string{"RQ_STAGES": "S1", "RQ_OUT": out, "RQ_FACTS": facts, "RQ_FACTS_SHA256": sum}, nil)
+	code := rqkit.Run(tester, map[string]string{"RQ_STAGES": stage, "RQ_OUT": out, "RQ_FACTS": facts, "RQ_FACTS_SHA256": sum}, nil)
 	part, err := results.ReadPart(out)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

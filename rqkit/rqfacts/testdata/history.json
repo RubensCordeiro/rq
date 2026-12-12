@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "run": {
+    "stage": "S1",
+    "images": {}
+  },
+  "collectors": {
+    "history": {
+      "status": "ok",
+      "started_ms": 0,
+      "duration_ms": 5,
+      "data": {
+        "images": [
+          {
+            "name": "rq-try-hello",
+            "total_bytes": 12582912,
+            "layers": [
+              {
+                "created_by": "COPY app /app",
+                "size_bytes": 4096,
+                "empty": false
+              },
+              {
+                "created_by": "ENV A=1",
+                "size_bytes": 0,
+                "empty": true
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "probes": {}
+}

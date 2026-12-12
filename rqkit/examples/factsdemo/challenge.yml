@@ -5,3 +5,5 @@ channels: [facts]
 stages:
   - id: S1
     facts: [container_logs]
+  - id: S2
+    facts: [inspect]
