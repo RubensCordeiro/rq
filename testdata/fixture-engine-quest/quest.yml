@@ -1,0 +1,11 @@
+id: fixture/engine
+title: Fixture Engine
+required: true
+fixture: true
+sandbox:
+  kind: engine
+services: [registry]
+tools: [tofu]
+app:
+  service: hello
+  port: 8080

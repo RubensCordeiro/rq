@@ -1,0 +1,6 @@
+services:
+  hello:
+    build: .
+    image: rq-try-hello
+    ports:
+      - "127.0.0.1:18080:8080"
