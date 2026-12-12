@@ -35,6 +35,7 @@ type Fake struct {
 	StopErr    error
 	RunFunc    func(stack.RunOpts) (int, error)
 	RunHangs   bool
+	RunHangsOn func(stack.RunOpts) bool
 	Containers []stack.Container
 	PsErr      error
 	LogsOf     map[string]string
@@ -105,7 +106,7 @@ func (f *Fake) RemoveProject(_ context.Context, name string) error {
 
 func (f *Fake) Run(ctx context.Context, p stack.Project, o stack.RunOpts) (int, error) {
 	f.record(Call{Method: "Run", Project: p, Run: o})
-	if f.RunHangs && len(o.Args) == 0 {
+	if (f.RunHangs && len(o.Args) == 0) || (f.RunHangsOn != nil && f.RunHangsOn(o)) {
 		<-ctx.Done()
 		return 0, ctx.Err()
 	}
