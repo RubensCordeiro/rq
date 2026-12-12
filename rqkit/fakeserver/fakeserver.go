@@ -24,6 +24,7 @@ type Kind struct {
 	Reset         func()
 	Control       func(action string, args map[string]any) (any, error)
 	Counter       func() any
+	Admin         http.Handler
 }
 
 type ScriptError struct {
@@ -225,6 +226,9 @@ func (s *Server) adminHandler() http.Handler {
 		writeJSON(w, http.StatusOK, counters)
 	})
 	guarded.HandleFunc("POST /_rq/control", s.control)
+	if s.kind.Admin != nil {
+		guarded.Handle("/_rq/", s.kind.Admin)
+	}
 	return open
 }
 
