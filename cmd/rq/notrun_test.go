@@ -43,7 +43,7 @@ func TestAFailedStageRunsDescribeOnceAndListsTheStagesThatDidNotRun(t *testing.T
 	h, repo, eng := testQuest(t)
 	testerWithDescribe(t, eng, firstStageFails(), describeOutput, 0)
 
-	code := h.run("test", "--all")
+	code := h.run("test", "--all", "--no-quality")
 
 	out := h.stdout.String()
 	if code != 1 || !strings.Contains(out, "\nS2 not run: an earlier Stage failed\nfail: 0 of 2 Stages") {

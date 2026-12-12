@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,6 +25,7 @@ type Extra struct {
 	Integrity    string
 	Describe     []Stage
 	Partial      bool
+	Quality      map[string]string
 }
 
 func Marshal(v any) ([]byte, error) {
@@ -99,13 +101,16 @@ func Build(parts []Part, x Extra) (File, error) {
 		Stages:           []Stage{},
 		AntiCheat:        []Stage{},
 		Extensions:       []Stage{},
-		Quality:          map[string]string{},
+		Quality:          maps.Clone(x.Quality),
 		Meta: Meta{
 			PartMeta:     meta,
 			ConfigHash:   x.ConfigHash,
 			RepoTreeHash: x.RepoTreeHash,
 			StartedAt:    x.StartedAt,
 		},
+	}
+	if f.Quality == nil {
+		f.Quality = map[string]string{}
 	}
 	seen := map[string]bool{}
 	for i, p := range parts {
