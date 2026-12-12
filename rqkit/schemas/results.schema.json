@@ -453,8 +453,15 @@
         },
         "quality": {
           "type": "object",
+          "propertyNames": {
+            "pattern": "^Q[1-5]$"
+          },
           "additionalProperties": {
-            "type": "string"
+            "enum": [
+              "pass",
+              "warn",
+              "fail"
+            ]
           }
         },
         "design_review": {

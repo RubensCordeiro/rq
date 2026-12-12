@@ -39,8 +39,9 @@ func (e *fileError) Error() string { return e.path + ": " + e.err.Error() }
 
 func TestSchemaAcceptsEveryGoodSample(t *testing.T) {
 	good := map[schemas.Name]string{
-		schemas.Results: "../testdata/results/*.json",
-		schemas.Catalog: "../testdata/catalog/catalog.json",
+		schemas.Results:       "../testdata/results/*.json",
+		schemas.Catalog:       "../testdata/catalog/catalog.json",
+		schemas.QualityReport: "../testdata/quality/report.json",
 	}
 	for name, pattern := range good {
 		for _, f := range files(t, pattern) {
@@ -68,6 +69,7 @@ func TestSchemaRefusesEveryBadSampleAndNamesFileAndPath(t *testing.T) {
 	}{
 		{schemas.Results, "../testdata/results/bad/*.json"},
 		{schemas.Catalog, "../testdata/catalog/bad/*.json"},
+		{schemas.QualityReport, "../testdata/quality/bad/*.json"},
 	}
 	for _, b := range bad {
 		for _, f := range files(t, b.pattern) {

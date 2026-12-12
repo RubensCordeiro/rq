@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/RubensCordeiro/rq/rqkit/schemas/quality-report.schema.json",
+  "title": "quality.json",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "repo_tree_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "enum": ["Q1", "Q2", "Q3", "Q4", "Q5"]
+          },
+          "category": {
+            "enum": ["lint", "types", "complexity", "structure", "tests"]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": ["pass", "warn", "fail", "error"]
+          },
+          "findings": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": ["path", "line", "text"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["id", "category", "title", "status", "findings"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["schema", "repo_tree_hash", "started_at", "checks"],
+  "additionalProperties": false
+}

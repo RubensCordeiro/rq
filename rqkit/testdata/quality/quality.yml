@@ -1,0 +1,25 @@
+schema: 1
+checks:
+  - id: Q1
+    category: lint
+    title: Lint
+    run: ruff check --output-format=concise .
+  - id: Q2
+    category: types
+    title: Types
+    run: mypy --strict app
+    warn_exit: [1]
+    timeout_s: 200
+  - id: Q3
+    category: complexity
+    title: Complexity
+    run: ruff check --select C901 --output-format=concise .
+  - id: Q4
+    category: structure
+    title: Structure
+    run: lint-imports
+  - id: Q5
+    category: tests
+    title: Tests
+    run: pytest -q
+    timeout_s: 300
