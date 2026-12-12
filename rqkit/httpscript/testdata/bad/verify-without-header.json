@@ -1,0 +1,1 @@
+{"profiles":{"p":{"routes":[{"path":"/a","verify":{"hmac_sha256":{"secret_env":"S"}},"respond":[{"status":200}]}]}}}

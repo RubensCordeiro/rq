@@ -1,0 +1,17 @@
+{
+  "schema": "rq.http-script/1",
+  "profile": "healthy",
+  "profiles": {
+    "healthy": {"routes": [
+      {"id": "rate", "method": "POST", "path": "/rates",
+       "respond": [{"status": 200, "json": {"price_cents": 1250}}]},
+      {"id": "hook", "method": "POST", "path": "/hooks/orders",
+       "verify": {"hmac_sha256": {"header": "X-Signature", "secret_env": "RQ_HOOK_SECRET",
+                                  "prefix": "sha256=", "over": "body"}},
+       "respond": [{"times": 2, "status": 500}, {"status": 200, "json": {"ok": true}}]}
+    ]},
+    "slow": {"routes": [{"id": "rate", "method": "POST", "path": "/rates",
+       "respond": [{"status": 200, "json": {"price_cents": 1250}, "delay_ms": 4000}]}]}
+  },
+  "default": {"status": 404}
+}
