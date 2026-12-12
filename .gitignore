@@ -1,2 +1,3 @@
 .build/
 .rq-out/
+testdata/fixture-engine-quest/challenge/starters/python-fastapi/app/hello

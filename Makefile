@@ -11,6 +11,9 @@ LAB_NET := testdata/fixture-lab-net-quest
 LAB_NET_TESTER := $(LAB_NET)/challenge/tester
 LAB_NET_IMAGE := rq-fixture-lab-net-tester:local
 LAB_NET_BUILD := .build/fixture-lab-net-tester
+ENGINE := testdata/fixture-engine-quest
+ENGINE_HELLO := $(ENGINE)/hello
+ENGINE_APP := $(ENGINE)/challenge/starters/python-fastapi/app/hello
 
 .PHONY: install-golangci-lint
 install-golangci-lint:
@@ -28,6 +31,8 @@ check:
 	@go vet ./$(LAB_TESTER) && scripts/lint-go.sh $(LAB_TESTER) && go test -race ./$(LAB_TESTER)
 	@echo "== $(LAB_NET_TESTER)"
 	@go vet ./$(LAB_NET_TESTER) && scripts/lint-go.sh $(LAB_NET_TESTER) && go test -race ./$(LAB_NET_TESTER)
+	@echo "== $(ENGINE_HELLO)"
+	@go vet ./$(ENGINE_HELLO) && scripts/lint-go.sh $(ENGINE_HELLO) && go test -race ./$(ENGINE_HELLO)
 	@echo "check: ok"
 
 .PHONY: fixture-lab-catalog
@@ -45,6 +50,11 @@ fixture-lab-net-catalog:
 fixture-catalog:
 	cp $(FIXTURE)/challenge/challenge.yml $(TESTER)/challenge.yml
 	go run ./$(TESTER) catalog > $(TESTER)/messages.en.json
+
+.PHONY: fixture-engine-app
+fixture-engine-app:
+	@CGO_ENABLED=0 GOOS=linux GOARCH=$$(go env GOARCH) go build -trimpath -o $(ENGINE_APP) ./$(ENGINE_HELLO)
+	@echo "built hello"
 
 .PHONY: fixture-image
 fixture-image:

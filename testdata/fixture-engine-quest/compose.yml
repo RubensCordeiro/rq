@@ -1,0 +1,65 @@
+services:
+  registry:
+    image: registry:3@sha256:66d78699d82f4e3d727920a71d4eea2fca96629a9179a92e3e5374c93283fdf5
+    profiles: [registry]
+    container_name: quest-registry
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    pids_limit: 64
+    ports: ["127.0.0.1:5050:5000"]
+    volumes: [registry-data:/var/lib/registry]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5000/v2/"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  box:
+    image: rq-box:local
+    pull_policy: never
+    profiles: [box]
+    container_name: quest-box
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    pids_limit: 512
+    cap_add: [SYS_ADMIN]
+    cgroup: private
+
+  scanner:
+    image: rq-scanner:local
+    pull_policy: never
+    profiles: [scan]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    volumes: ["${RQ_SCAN_DIR:-./sandbox/no-scan}:/in:ro"]
+
+  test:
+    image: rq-fixture-engine-tester:local
+    pull_policy: never
+    profiles: [test]
+    user: "${RQ_UID:-65532}:${RQ_GID:-65532}"
+    read_only: true
+    tmpfs: [/tmp:size=64m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    pids_limit: 256
+    environment:
+      RQ_APP_URL: http://hello:8080
+      RQ_STAGES: ${RQ_STAGES:-S1,S2,S3,S4}
+      RQ_SEED: ${RQ_SEED:-fixture}
+      RQ_NONCE: ${RQ_NONCE:-fixture}
+      RQ_OUT: /out
+      RQ_FACTS: /run/rq/facts.json
+    volumes:
+      - ${RQ_OUT_DIR:-./.rq-out}:/out
+      - ${RQ_FACTS_DIR:-./.rq-facts}:/run/rq:ro
+
+volumes:
+  registry-data:

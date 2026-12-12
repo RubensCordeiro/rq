@@ -1,0 +1,58 @@
+id: tiny-image
+title: Tiny image
+size: S
+challenge_version: 1.0.0
+channels: [http, facts]
+brief_template: guided
+stages:
+  - id: S1
+    name: It runs
+    title: It runs
+    kind: gate
+    ask: The team needs the hello service to run from one Compose file.
+    probes:
+      - id: header_check
+        timeout_s: 30
+        steps:
+          - {id: hello, kind: http, method: GET, url: "{app}/", capture: [X-Hello]}
+    decision_points:
+      - {id: S1.DP1, part: what, ask: "What is the service called and which image name does it build?"}
+      - {id: S1.DP2, part: settings, ask: "Which environment value sets the greeting, and what value?"}
+      - {id: S1.DP3, part: reach, ask: "Which host port does it listen on, and on which address?"}
+  - id: S2
+    name: It is lean and safe
+    title: It is lean and safe
+    kind: gate
+    ask: The image must be small, run as an ordinary user and say what it is.
+    facts: [inspect]
+    decision_points:
+      - {id: S2.DP1, part: settings, ask: "Which user does it run as?"}
+      - {id: S2.DP2, part: behaviour, ask: "How small must it be?"}
+      - {id: S2.DP3, part: what, ask: "Which labels does it carry?"}
+  - id: S3
+    name: It rebuilds fast
+    title: It rebuilds fast
+    kind: gate
+    ask: After a small change to the program the build must reuse the earlier layers.
+    probes:
+      - id: cache_hit_after_edit
+        kind: cache_hit
+        image: hello
+        edit: {file: app/notes.txt, append: "# rq\n"}
+    decision_points:
+      - {id: S3.DP1, part: settings, ask: "Which files are copied first, and why?"}
+      - {id: S3.DP2, part: behaviour, ask: "Which build steps must come from the cache after the change?"}
+      - {id: S3.DP3, part: what, ask: "Where does deps.txt go?"}
+  - id: S4
+    name: It passes a scan
+    title: It passes a scan
+    kind: gate
+    ask: The image must carry no fixable critical or high problems.
+    probes:
+      - id: image_scan
+        kind: scan
+        image: hello
+    decision_points:
+      - {id: S4.DP1, part: what, ask: "Which base image does it use?"}
+      - {id: S4.DP2, part: failure, ask: "What happens when the scan finds a fixable problem?"}
+      - {id: S4.DP3, part: settings, ask: "How does the image stay free of packages it does not need?"}
